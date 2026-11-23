@@ -6,7 +6,7 @@ export interface BackendHealth {
 
 class HealthCheckError extends Error {}
 
-/** Only checks HTTP connectivity; parking data still comes from the local simulator. */
+/** HTTP liveness only; does not establish MCU connectivity. */
 export async function checkBackendHealth(signal?: AbortSignal): Promise<BackendHealth> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), 5_000);

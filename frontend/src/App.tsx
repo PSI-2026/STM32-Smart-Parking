@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { parkingApi } from './api';
+import { validRequest } from './api/wire';
+import { ApiAccess } from './components/ApiAccess';
 import { getBarrierState, getOccupancy, getSlotState, isNodeAvailable } from './api/selectors';
-import type { ParkingAction, ParkingSnapshot, ParkingSession } from './api/types';
+import type { ParkingAction, ParkingSnapshot } from './api/types';
 import { EntryDialog } from './components/EntryDialog';
 import { SensorSimulation } from './components/SensorSimulation';
 import { SensorDrawer } from './components/SensorDrawer';
@@ -10,11 +12,19 @@ import { Events } from './components/Events';
 import { CarTop, Icon } from './components/Icon';
 import type { IconName } from './components/Icon';
 import { useParking } from './hooks/useParking';
-import { duration, money, time } from './lib/format';
+import { SessionsPanel } from './components/SessionsPanel';
 
 type View = 'overview' | 'system';
 type Notice = { message: string; error: boolean };
 type Send = (action: ParkingAction) => Promise<boolean>;
+type PendingRequest = { commandId: string; action: ParkingAction };
+const PENDING_KEY = 'parking.pending-command.v1';
+function restoredRequest(): PendingRequest | null {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null');
+    return validRequest(value) ? value as PendingRequest : null;
+  } catch { return null; }
+}
 
 const navigation: { id: View; label: string; icon: IconName }[] = [
   { id: 'overview', label: 'Parcare', icon: 'grid' },
@@ -39,12 +49,12 @@ export function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'active' | 'all'>('active');
-  const [resetRequested, setResetRequested] = useState(false);
+  const [unresolved, setUnresolved] = useState<PendingRequest | null>(restoredRequest);
+  const busy = pending || unresolved !== null;
   const counts = getOccupancy(snapshot);
   const online = isNodeAvailable(snapshot, 'G');
   const entry = snapshot.barriers.find((barrier) => barrier.id === 'entry')!;
-  const hasAssignableSlot = snapshot.slots.some((slot) => !slot.occupied && slot.sessionId === null);
-  const canEnter = !pending && hasAssignableSlot && counts.unknown === 0 && isNodeAvailable(snapshot, 'S3') && entry.state === 'CLOSED' && !entry.obstacle;
+  const canEnter = !busy && snapshot.apiConnection === 'online' && (snapshot.capacity?.available ?? 0) > 0 && counts.unknown === 0 && isNodeAvailable(snapshot, 'S3') && getBarrierState(snapshot, entry) === 'CLOSED' && entry.obstacle === false;
 
   useEffect(() => {
     if (!notice) return;
@@ -54,23 +64,37 @@ export function App() {
 
   const navigate = (nextView: View) => { setSensorsOpen(false); setView(nextView); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
-  const send: Send = async (action) => {
+  async function perform(request: PendingRequest): Promise<boolean> {
     if (pendingRef.current) return false;
-    pendingRef.current = true;
-    setPending(true);
+    pendingRef.current = true; setPending(true);
     try {
-      const result = await parkingApi.execute(crypto.randomUUID(), action);
+      // Store the original ID/action before POST; a reload must not invent a retry ID.
+      sessionStorage.setItem(PENDING_KEY, JSON.stringify(request));
+      setUnresolved(request);
+      const result = await parkingApi.execute(request.commandId, request.action);
+      const unresolvedReplay = unresolved !== null && ['UNAUTHORIZED', 'FORBIDDEN', 'IDEMPOTENCY_CONFLICT', 'VALIDATION_ERROR'].includes(result.error?.code ?? '');
+      if (result.status !== 'unknown' && !unresolvedReplay) {
+        sessionStorage.removeItem(PENDING_KEY); setUnresolved(null);
+      }
       const success = result.status === 'done';
       setNotice({ message: result.message, error: !success });
       return success;
     } catch {
-      setNotice({ message: 'Rezultatul comenzii nu este disponibil. Verifică starea înainte de a reîncerca.', error: true });
+      setNotice({ message: 'Comanda nu a fost confirmată. Verifică același ID înainte de o operație nouă.', error: true });
       return false;
-    } finally {
-      pendingRef.current = false;
-      setPending(false);
+    } finally { pendingRef.current = false; setPending(false); }
+  }
+  const send: Send = action => unresolved ? Promise.resolve(false) : perform({ commandId: crypto.randomUUID(), action });
+
+  useEffect(() => {
+    if (!unresolved || pending) return;
+    const command = snapshot.commands.find(item => item.commandId === unresolved.commandId);
+    if (command && !['accepted', 'executing', 'unknown'].includes(command.status)) {
+      sessionStorage.removeItem(PENDING_KEY); setUnresolved(null);
+      if (unresolved.action.type === 'enter' && command.status === 'done') setEntryOpen(false);
+      setNotice({ message: command.message, error: command.status !== 'done' });
     }
-  };
+  }, [snapshot.commands, unresolved, pending]);
 
   const exportEvents = () => {
     const blob = new Blob([JSON.stringify({ mode: snapshot.mode, exportedAt: new Date().toISOString(), events: snapshot.events, commands: snapshot.commands }, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -80,7 +104,7 @@ export function App() {
     anchor.download = `smart-parking-demo-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
-    setNotice({ message: 'Jurnalul simulat a fost exportat în format JSON.', error: false });
+    setNotice({ message: 'Evenimentele și comenzile afișate au fost exportate în JSON.', error: false });
   };
 
   return <div className="app-shell">
@@ -92,19 +116,21 @@ export function App() {
     </aside>
 
     <div className="workspace">
-      <header className="topbar"><div className="breadcrumb">Smart Parking <span>/</span><strong>{navigation.find((item) => item.id === view)!.label}</strong></div><div className="topbar-status"><span className="simulation-label" title="Date, bariere și plăți simulate. Niciun dispozitiv fizic nu este conectat."><span />Mod simulare</span><span className="topbar-divider" /><span className={`connection ${online ? '' : 'offline'}`}><span className="status-dot" />{online ? 'Sistem conectat' : 'Gateway indisponibil'}</span></div></header>
+      <header className="topbar"><div className="breadcrumb">Smart Parking <span>/</span><strong>{navigation.find((item) => item.id === view)!.label}</strong></div><div className="topbar-status"><span className="simulation-label" title="Modul și comunicația sunt raportate de backend. Plata este simulată."><span />{snapshot.mode === 'hardware' ? 'Mod hardware' : snapshot.mode === 'simulation' ? 'Simulare backend' : 'Mod necunoscut'}</span><span className="topbar-divider" /><span className={`connection ${online ? '' : 'offline'}`}><span className="status-dot" />{online ? 'Sistem conectat' : 'Gateway indisponibil'}</span></div></header>
       <main id="main" tabIndex={-1}>
         <div className="page-heading"><h1>{titles[view]}</h1><div className="heading-actions">{view === 'system'
-          ? <button className="button secondary" disabled={pending} onClick={() => setResetRequested(true)}><Icon name="reset" size={16} /><span>Resetează demo</span></button>
-          : <button className="button primary" onClick={() => setEntryOpen(true)} disabled={!canEnter} title={!canEnter ? 'Intrarea necesită un loc liber fără sesiune asociată, date valide și bariera pregătită.' : 'Înregistrează un vehicul fictiv'}><Icon name="plus" size={18} />Intrare vehicul</button>
+          ? <button className="button secondary" disabled title="API-ul nu permite ștergerea datelor persistente."><Icon name="reset" size={16} /><span>Date persistente</span></button>
+          : <button className="button primary" onClick={() => setEntryOpen(true)} disabled={!canEnter} title={!canEnter ? 'Intrarea necesită capacitate confirmată de backend și bariera pregătită.' : 'Înregistrează un vehicul'}><Icon name="plus" size={18} />Intrare vehicul</button>
         }</div></div>
 
+        <ApiAccess snapshot={snapshot} />
+        {unresolved && <div className="connection-alert" role="status"><span>Comandă în așteptare: {unresolved.commandId}. Nu emite o comandă nouă pentru aceeași operație.</span><button className="button secondary small" disabled={pending} onClick={() => void perform(unresolved)}>Verifică aceeași comandă</button></div>}
         {!online && <div className="connection-alert" role="alert"><Icon name="alert" size={18} />Gateway deconectat. Datele sunt necunoscute, iar comenzile de acces sunt suspendate. Reconectează G din Sistem.</div>}
 
         {view === 'overview' && <section className="panel parking-overview" aria-labelledby="parking-overview-title">
           <div className="panel-heading parking-overview-heading">
-            <div><h2 id="parking-overview-title">Situația parcării</h2><OccupancySummary snapshot={snapshot} /></div>
-            <button className="button secondary small" aria-expanded={sensorsOpen} aria-controls="sensor-drawer" onClick={() => setSensorsOpen(true)}><Icon name="chip" size={16} />Simulare senzori</button>
+            <div><h2 id="parking-overview-title">Situația parcării</h2><OccupancySummary snapshot={snapshot} /><p role="status">Capacitate disponibilă: {snapshot.capacity?.available ?? 'necunoscută'} · Rezervări în curs: {snapshot.capacity?.outstandingClaims ?? '—'}</p></div>
+            <button disabled={snapshot.mode !== 'simulation'} className="button secondary small" aria-expanded={sensorsOpen} aria-controls="sensor-drawer" onClick={() => setSensorsOpen(true)}><Icon name="chip" size={16} />Simulare senzori</button>
           </div>
           <div className="parking-overview-body"><ParkingMap snapshot={snapshot} onSlot={(slotId) => {
           const slot = snapshot.slots.find((item) => item.id === slotId)!;
@@ -122,10 +148,10 @@ export function App() {
           }} /><AccessPanel snapshot={snapshot} /></div>
         </section>}
 
-        {view === 'overview' && <SessionsPanel snapshot={snapshot} pending={pending} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} send={send} />}
+        {view === 'overview' && <SessionsPanel snapshot={snapshot} pending={busy} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} send={send} />}
         {view === 'system' && <div className="system-sections">
-          <Diagnostics snapshot={snapshot} send={send} pending={pending} />
-          <SensorSimulation snapshot={snapshot} onAction={send} pending={pending} />
+          <Diagnostics snapshot={snapshot} send={send} pending={busy} />
+          <SensorSimulation snapshot={snapshot} onAction={send} pending={busy} />
           <Events snapshot={snapshot} onExport={exportEvents} />
         </div>}
 
@@ -133,12 +159,8 @@ export function App() {
       </main>
     </div>
 
-    {sensorsOpen && <SensorDrawer snapshot={snapshot} pending={pending} onAction={send} onClose={() => setSensorsOpen(false)} />}
-    {entryOpen && <EntryDialog pending={pending} onClose={() => setEntryOpen(false)} onEnter={(plate) => send({ type: 'enter', plate })} />}
-    {resetRequested && <ResetDialog onCancel={() => setResetRequested(false)} onReset={() => {
-      parkingApi.reset(); setResetRequested(false); setSearch(''); setFilter('active');
-      setNotice({ message: 'Demo resetat. Cele două sesiuni de exemplu au fost restaurate.', error: false });
-    }} />}
+    {sensorsOpen && snapshot.mode === 'simulation' && <SensorDrawer snapshot={snapshot} pending={busy} onAction={send} onClose={() => setSensorsOpen(false)} />}
+    {entryOpen && <EntryDialog pending={pending} blocked={unresolved !== null && !pending} onClose={() => setEntryOpen(false)} onEnter={(plate) => send({ type: 'enter', plate })} />}
     <div className="notification-region" aria-live="polite" aria-atomic="true">{notice && <div className={`toast ${notice.error ? 'toast-error' : ''}`}><Icon name={notice.error ? 'alert' : 'check'} size={20} /><span>{notice.message}</span><button className="icon-button" aria-label="Închide notificarea" onClick={() => setNotice(null)}><Icon name="close" size={17} /></button></div>}</div>
   </div>;
 }
@@ -151,14 +173,6 @@ function OccupancySummary({ snapshot }: { snapshot: ParkingSnapshot }) {
     <span className="occupancy-value occupied"><i /><strong>{counts.occupied}</strong> {counts.occupied === 1 ? 'ocupat' : 'ocupate'}</span>
     <span className="summary-separator" aria-hidden="true">·</span>
     <span className="occupancy-value unknown"><i /><strong>{counts.unknown}</strong> {counts.unknown === 1 ? 'necunoscut' : 'necunoscute'}</span>
-  </section>;
-}
-
-function SessionSummary({ snapshot }: { snapshot: ParkingSnapshot }) {
-  const revenue = snapshot.sessions.reduce((sum, session) => sum + session.paidBani, 0);
-  return <section className="session-summary" aria-label="Rezumat sesiuni">
-    <span><Icon name="wallet" size={17} /><strong>{money(revenue)}</strong> încasări simulate</span>
-    <span>Tarif: <strong>{money(snapshot.hourlyRateBani)} / oră</strong></span>
   </section>;
 }
 
@@ -210,7 +224,7 @@ function AccessPanel({ snapshot }: { snapshot: ParkingSnapshot }) {
               <div className={`barrier-illustration ${open ? 'is-open' : ''} ${state === 'FAULT' ? 'is-warning' : ''} ${state === 'UNKNOWN' ? 'is-unknown' : ''}`} aria-hidden="true">
                 <div className="gate-post"><span /><i /></div><div className="gate-arm" /><div className="gate-floor" />
               </div>
-              <div className="barrier-meta"><span>{barrier.nodeId} · {state === 'UNKNOWN' ? 'Poziție necunoscută' : 'Poziție estimată'}</span><span className={barrier.obstacle && state !== 'UNKNOWN' ? 'barrier-warning' : ''}>{obstacleLabel}</span></div>
+              <div className="barrier-meta"><span>{barrier.nodeId} · {state === 'UNKNOWN' ? 'Poziție necunoscută' : barrier.feedback === 'measured' ? 'Poziție măsurată' : 'Poziție estimată'}</span><span className={barrier.obstacle && state !== 'UNKNOWN' ? 'barrier-warning' : ''}>{obstacleLabel}</span></div>
               <div className="barrier-presence"><Icon name="car" size={13} /><span>{presenceLabel}</span></div>
             </div>
           );
@@ -219,30 +233,6 @@ function AccessPanel({ snapshot }: { snapshot: ParkingSnapshot }) {
       <div className="access-note"><Icon name="info" size={15} /><span>Intrarea deschide S3. Ieșirea prin S4 necesită plata simulată confirmată.</span></div>
     </section>
   );
-}
-
-function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, pending, send }: {
-  snapshot: ParkingSnapshot; search: string; setSearch: (value: string) => void;
-  filter: 'active' | 'all'; setFilter: (value: 'active' | 'all') => void;
-  pending: boolean; send: Send;
-}) {
-  const sessions = snapshot.sessions.filter((session) => (filter === 'all' || session.status !== 'completed') && session.plate.toLowerCase().includes(search.trim().toLowerCase()));
-  const canExit = (session: ParkingSession) => {
-    const barrier = snapshot.barriers.find((item) => item.id === 'exit')!;
-    return !pending && session.status === 'paid' && isNodeAvailable(snapshot, 'S4') && barrier.state === 'CLOSED' && !barrier.obstacle && getOccupancy(snapshot).unknown === 0;
-  };
-  return <section className="panel sessions-panel" aria-labelledby="sessions-title">
-    <div className="panel-heading sessions-heading">
-      <div className="sessions-heading-copy">
-        <div className="title-inline"><h2 id="sessions-title" tabIndex={-1}>Sesiuni de parcare</h2><span className="number-pill">{snapshot.sessions.filter((session) => session.status !== 'completed').length} active</span></div>
-        <SessionSummary snapshot={snapshot} />
-      </div>
-      <div className="sessions-toolbar">
-        <div className="segmented-control" aria-label="Filtrare sesiuni"><button aria-pressed={filter === 'active'} className={filter === 'active' ? 'selected' : ''} onClick={() => setFilter('active')}>În parcare</button><button aria-pressed={filter === 'all'} className={filter === 'all' ? 'selected' : ''} onClick={() => setFilter('all')}>Toate sesiunile</button></div>
-        <label className="search-field"><Icon name="search" size={17} /><input aria-label="Caută număr de înmatriculare" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Caută un număr…" />{search && <button className="icon-button" aria-label="Șterge căutarea" onClick={() => setSearch('')}><Icon name="close" size={14} /></button>}</label>
-      </div>
-    </div>
-    <div className="table-scroll"><table><thead><tr><th>VEHICUL</th><th>LOC</th><th>INTRARE / DURATĂ</th><th>TAXĂ SIMULATĂ</th><th>STARE</th><th className="actions-heading">ACȚIUNE</th></tr></thead><tbody>{sessions.map((session) => <tr key={session.id}><td><span className="plate"><span className="plate-eu">RO</span>{session.plate}</span></td><td><span className="slot-table-label">P0{session.slotId}</span></td><td><div className="table-main">{time(session.enteredAt)}</div><div className="table-sub">{duration(session.enteredAt, session.exitedAt ?? snapshot.updatedAt)}</div></td><td><span className="table-main amount">{money(session.amountDueBani)}</span><div className="table-sub">{money(session.hourlyRateBani)} / oră începută</div></td><td><Badge tone={session.status === 'paid' ? 'green' : session.status === 'active' ? 'amber' : 'neutral'}>{session.status === 'paid' ? 'Plătit · demo' : session.status === 'active' ? 'Neplătit' : 'Încheiată'}</Badge></td><td className="table-actions">{session.status === 'active' ? <button className="button small secondary" disabled={pending || !isNodeAvailable(snapshot, 'G')} onClick={() => void send({ type: 'pay', sessionId: session.id })} aria-label={`Simulează plata pentru ${session.plate}`}><Icon name="wallet" size={15} />Plată demo</button> : session.status === 'paid' ? <button className="button small exit-button" disabled={!canExit(session)} onClick={() => void send({ type: 'exit', sessionId: session.id })} aria-label={`Autorizează ieșirea pentru ${session.plate}`}>Autorizează ieșirea<Icon name="arrow" size={15} /></button> : <span className="completed-label"><Icon name="check" size={16} />{time(session.exitedAt!)}</span>}</td></tr>)}</tbody></table>{sessions.length === 0 && <div className="empty-state"><Icon name="car" size={28} /><strong>{search ? 'Niciun vehicul găsit' : 'Nicio sesiune activă'}</strong><p>{search ? 'Încearcă alt număr sau afișează toate sesiunile.' : 'Următoarea intrare va apărea aici.'}</p></div>}</div><div className="table-footer"><Icon name="info" size={14} />Tariful este calculat de simulator. Plata și autorizarea ieșirii sunt operații distincte.</div></section>;
 }
 
 function Diagnostics({ snapshot, send, pending }: { snapshot: ParkingSnapshot; send: Send; pending: boolean }) {
@@ -260,9 +250,9 @@ function Diagnostics({ snapshot, send, pending }: { snapshot: ParkingSnapshot; s
               <div className="node-copy">
                 <div><strong>{node.id === 'G' ? 'Gateway' : `Stația ${node.id}`}</strong><span className={`node-dot ${available ? '' : 'off'}`} aria-label={available ? 'Conectat' : 'Indisponibil'} /></div>
                 <p>{node.role}</p>
-                <small>{available ? 'Date actualizate acum' : `Ultimele date: ${Math.max(0, Math.floor((snapshot.updatedAt - node.updatedAt) / 1_000))} s în urmă`}</small>
+                <small>{available ? 'Date actualizate' : node.ageMs == null ? 'Date necunoscute' : `Vechime: ${Math.floor(node.ageMs / 1000)} s`}</small>
               </div>
-              <button className={`button small ${node.online ? 'secondary' : 'primary'}`} disabled={pending} onClick={() => void send({ type: 'set-node-online', nodeId: node.id, online: !node.online })} aria-label={`${node.online ? 'Deconectează' : 'Reconectează'} ${node.id}`}>
+              <button className={`button small ${node.online ? 'secondary' : 'primary'}`} disabled={pending || snapshot.mode !== 'simulation'} onClick={() => void send({ type: 'set-node-online', nodeId: node.id, online: !node.online })} aria-label={`${node.online ? 'Deconectează' : 'Reconectează'} ${node.id}`}>
                 {node.online ? 'Deconectează' : 'Reconectează'}
               </button>
             </div>
@@ -271,10 +261,4 @@ function Diagnostics({ snapshot, send, pending }: { snapshot: ParkingSnapshot; s
       </div>
     </section>
   );
-}
-
-function ResetDialog({ onCancel, onReset }: { onCancel: () => void; onReset: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const element = dialog.current!; element.showModal(); return () => element.close(); }, []);
-  return <dialog ref={dialog} className="entry-dialog reset-dialog" aria-labelledby="reset-title" onCancel={onCancel}><span className="dialog-icon"><Icon name="reset" size={24} /></span><h2 id="reset-title">Reluăm demonstrația?</h2><p>Sesiunile și evenimentele din memorie vor fi înlocuite cu datele de exemplu.</p><div className="dialog-actions"><button className="button secondary" onClick={onCancel} autoFocus>Păstrează datele</button><button className="button primary" onClick={onReset}>Resetează demo</button></div></dialog>;
 }

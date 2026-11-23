@@ -11,10 +11,11 @@ const levels: { value: LevelFilter; label: string }[] = [
   { value: 'info', label: 'Informații' },
   { value: 'success', label: 'Reușite' },
   { value: 'warning', label: 'Avertizări' },
+  { value: 'error', label: 'Erori' },
 ];
-const levelLabels = { info: 'Informație', success: 'Reușită', warning: 'Avertizare' };
+const levelLabels = { info: 'Informație', success: 'Reușită', warning: 'Avertizare', error: 'Eroare' };
 const commandLabels: Record<CommandStatus, string> = {
-  accepted: 'Acceptată', executing: 'În execuție', done: 'Finalizată', rejected: 'Respinsă', unknown: 'Necunoscută',
+  accepted: 'Acceptată', executing: 'În execuție', done: 'Finalizată', rejected: 'Respinsă', unknown: 'Necunoscută', expired: 'Expirată', failed: 'Eșuată',
 };
 const eventTime = new Intl.DateTimeFormat('ro-RO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -37,8 +38,8 @@ export function Events({ snapshot, onExport }: { snapshot: ParkingSnapshot; onEx
   return (
     <section className="panel events-panel" aria-labelledby="events-title">
       <div className="panel-heading">
-        <div className="journal-heading-copy"><h2 id="events-title">Jurnal de evenimente</h2><p>{events.length} evenimente · ultimele 100 sunt păstrate în memorie</p></div>
-        <button className="button secondary small" onClick={onExport} title="Exportă toate evenimentele și rezultatele comenzilor din memorie, indiferent de filtre."><Icon name="download" size={15} />Exportă JSON</button>
+        <div className="journal-heading-copy"><h2 id="events-title">Jurnal de evenimente</h2><p>{events.length} evenimente recente, furnizate de backend</p></div>
+        <button className="button secondary small" onClick={onExport} title="Exportă evenimentele și rezultatele comenzilor afișate, indiferent de filtre."><Icon name="download" size={15} />Exportă JSON</button>
       </div>
 
       <div className="journal-toolbar" role="group" aria-label="Filtrare evenimente">
@@ -56,7 +57,7 @@ export function Events({ snapshot, onExport }: { snapshot: ParkingSnapshot; onEx
         </li>)}
       </ol> : <div className="journal-empty">
         <Icon name="list" size={24} /><strong>{hasFilters ? 'Niciun eveniment pentru filtrele alese' : 'Jurnalul este gol'}</strong>
-        <p>{hasFilters ? 'Modifică termenul căutat sau nivelul evenimentelor.' : 'Acțiunile din simulator vor apărea aici.'}</p>
+        <p>{hasFilters ? 'Modifică termenul căutat sau nivelul evenimentelor.' : 'Evenimentele backendului vor apărea aici.'}</p>
         {hasFilters && <button className="button secondary small" onClick={resetFilters}>Resetează filtrele</button>}
       </div>}
 

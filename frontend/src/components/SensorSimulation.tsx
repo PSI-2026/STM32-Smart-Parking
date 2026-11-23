@@ -57,14 +57,14 @@ export function SensorSimulation({ snapshot, pending, onAction, headingId = 'sen
                 <span>Vehicul detectat</span>
                 <span className="sensor-switch-control">
                   <span className={`sensor-input-value ${slot.occupied ? 'on' : ''}`} aria-hidden="true">
-                    {slot.occupied ? 'ON' : 'OFF'}
+                    {slot.occupied === null ? '?' : slot.occupied ? 'ON' : 'OFF'}
                   </span>
                   <input
                     id={inputId}
                     type="checkbox"
                     role="switch"
                     aria-label={`Vehicul detectat la P0${slot.id}`}
-                    checked={slot.occupied}
+                    checked={slot.occupied === true}
                     disabled={pending}
                     onChange={(event) => void onAction({ type: 'set-slot-sensor', slotId: slot.id, occupied: event.target.checked })}
                   />
@@ -93,12 +93,12 @@ export function SensorSimulation({ snapshot, pending, onAction, headingId = 'sen
               <label className="sensor-switch presence">
                 <span>Prezență vehicul</span>
                 <span className="sensor-switch-control">
-                  <span className={`sensor-input-value ${barrier.vehiclePresent ? 'on' : ''}`} aria-hidden="true">{barrier.vehiclePresent ? 'ON' : 'OFF'}</span>
+                  <span className={`sensor-input-value ${barrier.vehiclePresent ? 'on' : ''}`} aria-hidden="true">{barrier.vehiclePresent === null ? '?' : barrier.vehiclePresent ? 'ON' : 'OFF'}</span>
                   <input
                     type="checkbox"
                     role="switch"
                     aria-label={`Vehicul detectat la ${direction}`}
-                    checked={barrier.vehiclePresent}
+                    checked={barrier.vehiclePresent === true}
                     disabled={pending}
                     onChange={(event) => void onAction({ type: 'set-barrier-presence', barrierId: barrier.id, present: event.target.checked })}
                   />
@@ -107,12 +107,12 @@ export function SensorSimulation({ snapshot, pending, onAction, headingId = 'sen
               <label className="sensor-switch obstacle">
                 <span>Obstacol</span>
                 <span className="sensor-switch-control">
-                  <span className={`sensor-input-value ${barrier.obstacle ? 'on' : ''}`} aria-hidden="true">{barrier.obstacle ? 'ON' : 'OFF'}</span>
+                  <span className={`sensor-input-value ${barrier.obstacle ? 'on' : ''}`} aria-hidden="true">{barrier.obstacle === null ? '?' : barrier.obstacle ? 'ON' : 'OFF'}</span>
                   <input
                     type="checkbox"
                     role="switch"
                     aria-label={`Obstacol la ${direction}`}
-                    checked={barrier.obstacle}
+                    checked={barrier.obstacle === true}
                     disabled={pending}
                     onChange={(event) => void onAction({ type: 'set-obstacle', barrierId: barrier.id, active: event.target.checked })}
                   />

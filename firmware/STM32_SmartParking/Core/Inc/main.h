@@ -241,8 +241,8 @@ void Error_Handler(void);
 #define D3_GPIO_Port GPIOD
 #define G7_Pin GPIO_PIN_3
 #define G7_GPIO_Port GPIOD
-#define EXIT_SENSOR_Pin GPIO_PIN_5
-#define EXIT_SENSOR_GPIO_Port GPIOD
+#define EXIT_SENSORD5_Pin GPIO_PIN_5
+#define EXIT_SENSORD5_GPIO_Port GPIOD
 #define B2_Pin GPIO_PIN_6
 #define B2_GPIO_Port GPIOD
 #define ENTRY_SENSOR_Pin GPIO_PIN_9

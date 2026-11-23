@@ -37,7 +37,7 @@ export function BackendConnection() {
             : state.phase === 'checking' ? 'Se verifică conexiunea…' : 'Conexiune neverificată'}</p>
         {'checkedAt' in state && <small>Ultimul test: {new Date(state.checkedAt).toLocaleTimeString('ro-RO')}</small>}
       </div>
-      <small>Test API la cerere. Datele parcării rămân simulate local.</small>
+      <small>Acest test confirmă serviciul HTTP. Disponibilitatea stațiilor este afișată separat.</small>
     </div>
     <button className="button secondary small" onClick={() => void check()} disabled={state.phase === 'checking'}>
       {state.phase === 'checking' ? 'Se verifică…' : 'Testează conexiunea'}

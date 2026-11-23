@@ -92,3 +92,8 @@ th { font-size: 10px; }
   .page-footer { font-size: 9px; }
   .dialog-actions { flex-wrap: wrap; }
 }
+
+.api-access { padding: 16px; margin-bottom: 16px; }
+.api-access form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.api-access input { padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.api-access p { margin: 10px 0 0; }

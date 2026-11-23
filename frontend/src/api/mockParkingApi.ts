@@ -153,7 +153,7 @@ export function createMockParkingApi(options: { now?: () => number; delayMs?: nu
       const session = state.sessions.find((item) => item.id === action.sessionId);
       if (!session || session.status === 'completed') return reject('Sesiunea nu mai este activă.');
       if (session.status === 'paid') return command(commandId, 'done', 'Plata simulată este deja confirmată.');
-      const amount = simulatedFee(session.enteredAt, now(), session.hourlyRateBani);
+      const amount = simulatedFee(session.enteredAt!, now(), session.hourlyRateBani);
       state = { ...state, sessions: state.sessions.map((item) => item.id === session.id
         ? { ...item, status: 'paid', paidBani: amount, amountDueBani: amount } : item) };
       event(`Plată simulată confirmată · ${session.plate}`, 'success');
@@ -246,7 +246,7 @@ export function createMockParkingApi(options: { now?: () => number; delayMs?: nu
       state = { ...state,
         stations: state.stations.map((node) => node.online && gatewayOnline ? { ...node, updatedAt: now() } : node),
         sessions: state.sessions.map((session) => session.status === 'active'
-          ? { ...session, amountDueBani: simulatedFee(session.enteredAt, now(), session.hourlyRateBani) } : session),
+          ? { ...session, amountDueBani: simulatedFee(session.enteredAt!, now(), session.hourlyRateBani) } : session),
       };
       publish();
     },

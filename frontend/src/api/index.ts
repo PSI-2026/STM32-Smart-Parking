@@ -1,4 +1,3 @@
-import { createMockParkingApi } from './mockParkingApi';
-import type { ParkingApi } from './types';
+import { createHttpParkingApi } from './httpParkingApi';
 
-export const parkingApi: ParkingApi = createMockParkingApi();
+export const parkingApi = createHttpParkingApi();

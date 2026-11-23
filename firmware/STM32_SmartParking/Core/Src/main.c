@@ -21,7 +21,14 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "hybrid_parking.h"
+#include "shared_gate.h"
+#include "modbus_slave.h"
+#include "modbus_rtu_rx.h"
+#include "buzzer.h"
+#ifndef PARKING_NODE_ID
+#define PARKING_NODE_ID 1U
+#endif
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -46,7 +53,15 @@ TIM_HandleTypeDef htim4;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-
+static HybridParking parking;
+static SharedGate gate;
+static ModbusSlave modbus;
+static Buzzer buzzer;
+static uint8_t rx_byte;
+static ModbusRtuRx rtu_rx;
+static uint8_t tx_frame[MODBUS_MAX_ADU];
+static volatile bool tx_busy;
+static uint16_t last_buzzer_sequence;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -61,7 +76,23 @@ static void MX_USART1_UART_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+    if (huart != &huart1) return;
+    ModbusRtuRx_Push(&rtu_rx, rx_byte, DWT->CYCCNT);
+    (void)HAL_UART_Receive_IT(&huart1, &rx_byte, 1U);
+}
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+    if (huart == &huart1) tx_busy = false;
+}
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    if (huart == &huart1) {
+        ModbusRtuRx_Abort(&rtu_rx, DWT->CYCCNT);
+        (void)HAL_UART_Receive_IT(&huart1, &rx_byte, 1U);
+    }
+}
 /* USER CODE END 0 */
 
 /**
@@ -97,8 +128,19 @@ int main(void)
   MX_TIM4_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-
-  /* USER CODE END 2 */
+  HybridParking_Init(&parking, PARKING_NODE_ID == 1U);
+  SharedGate_Init(&gate, GATE_SIMULATION);
+  ModbusSlave_Init(&modbus, PARKING_NODE_ID, &parking,
+                   PARKING_NODE_ID == 1U ? &gate : NULL);
+  Buzzer_Init(&buzzer, false);
+  /* Cortex-M4 cycle counter gives sub-microsecond RTU gap measurements.
+   * The 1 ms HAL tick cannot distinguish valid 1.75 ms inter-frame gaps. */
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0U;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+  ModbusRtuRx_Init(&rtu_rx, SystemCoreClock);
+  (void)HAL_UART_Receive_IT(&huart1, &rx_byte, 1U);
+/* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
@@ -107,47 +149,49 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	  GPIO_PinState park1_state = HAL_GPIO_ReadPin(
-      PARK1_SENSOR_GPIO_Port,
-			PARK1_SENSOR_Pin
-		);
-
-    if (park1_state == GPIO_PIN_SET) 
-    {
-      /* Vehicle detected: parking spot occupied */
-      HAL_GPIO_WritePin(
-        PARK1_GREEN_LED_GPIO_Port, 
-        PARK1_GREEN_LED_Pin, 
-        GPIO_PIN_RESET
-      );
-
-      HAL_GPIO_WritePin(
-        PARK1_RED_LED_GPIO_Port, 
-        PARK1_RED_LED_Pin, 
-        GPIO_PIN_SET
-      );
+    uint32_t now = HAL_GetTick();
+    /* PA0 USER button: bench-only physical P01 input; no external sensor assumed. */
+    HybridParking_SetPhysical(&parking,
+        HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == GPIO_PIN_SET);
+    HybridParking_Tick(&parking, now);
+    ModbusSlave_Tick(&modbus, now);
+    SharedGate_Update(&gate, modbus.simulated_passage, true,
+                      gate.mode == GATE_SIMULATION, now);
+    for (uint8_t age = gate.event_count; age > 0U; --age) {
+        uint16_t sequence;
+        GateEvent event;
+        if (SharedGate_GetEvent(&gate, (uint8_t)(age - 1U), &sequence, &event) &&
+            (uint16_t)(sequence - last_buzzer_sequence) < 0x8000U &&
+            sequence != last_buzzer_sequence) {
+            Buzzer_OnEvent(&buzzer, event, sequence, now);
+            last_buzzer_sequence = sequence;
+        }
     }
-    else
-    {
-      /* No vehicle detected: parking spot available */
-      HAL_GPIO_WritePin(
-        PARK1_GREEN_LED_GPIO_Port, 
-        PARK1_GREEN_LED_Pin, 
-        GPIO_PIN_SET
-      );
-
-      HAL_GPIO_WritePin(
-        PARK1_RED_LED_GPIO_Port, 
-        PARK1_RED_LED_Pin, 
-        GPIO_PIN_RESET
-      );
+    Buzzer_Tick(&buzzer, now);
+    HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin,
+        parking.state[0] == SPACE_OCCUPIED ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(LD4_GPIO_Port, LD4_Pin,
+        gate.state == GATE_CLOSED ? GPIO_PIN_RESET : GPIO_PIN_SET);
+    if (!tx_busy) {
+        uint8_t request[MODBUS_MAX_ADU];
+        uint32_t primask = __get_PRIMASK();
+        __disable_irq();
+        /* Read the timestamp inside the same critical section as the frame:
+         * an ISR must not make last_tick newer than the consumer's timestamp. */
+        size_t length = ModbusRtuRx_Pop(&rtu_rx, request, sizeof request, DWT->CYCCNT);
+        __set_PRIMASK(primask);
+        if (length > 0U) {
+            size_t reply = ModbusSlave_Process(&modbus, request, length,
+                tx_frame, sizeof tx_frame, now);
+            if (reply > 0U) {
+                tx_busy = true;
+                if (HAL_UART_Transmit_IT(&huart1, tx_frame, (uint16_t)reply) != HAL_OK)
+                    tx_busy = false;
+            }
+        }
     }
-
-    HAL_Delay(50); // Delay for 50 milliseconds
-
-
   }
-  /* USER CODE END 3 */
+/* USER CODE END 3 */
 }
 
 /**
@@ -506,11 +550,17 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Alternate = GPIO_AF12_FMC;
   HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : D4_Pin D5_Pin D6_Pin D7_Pin
-                           D8_Pin D9_Pin D10_Pin D11_Pin
+  /* SDRAM D4, D5, D8, D9: never use as gate sensors. */
+  GPIO_InitStruct.Pin = GPIO_PIN_7|GPIO_PIN_8|GPIO_PIN_11|GPIO_PIN_12;
+  GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  GPIO_InitStruct.Alternate = GPIO_AF12_FMC;
+  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : D6_Pin D7_Pin D10_Pin D11_Pin
                            D12_Pin NBL0_Pin NBL1_Pin */
-  GPIO_InitStruct.Pin = D4_Pin|D5_Pin|D6_Pin|D7_Pin
-                          |D8_Pin|D9_Pin|D10_Pin|D11_Pin
+  GPIO_InitStruct.Pin = D6_Pin|D7_Pin|D10_Pin|D11_Pin
                           |D12_Pin|NBL0_Pin|NBL1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
@@ -550,8 +600,8 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Alternate = GPIO_AF12_FMC;
   HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : TE_Pin EXIT_SENSOR_Pin */
-  GPIO_InitStruct.Pin = TE_Pin|EXIT_SENSOR_Pin;
+  /*Configure GPIO pins : TE_Pin EXIT_SENSORD5_Pin */
+  GPIO_InitStruct.Pin = TE_Pin|EXIT_SENSORD5_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
