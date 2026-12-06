@@ -1,5 +1,5 @@
-import type { ParkingApiState, ParkingSnapshot } from './types';
-import { assertTopology, validError, validSessionPage, validSnapshot } from './wire';
+import type { LegacyTelemetry, ParkingApiState, ParkingSnapshot } from './types';
+import { assertTopology, validError, validLegacy, validSessionPage, validSnapshot } from './wire';
 
 export function ageSnapshot(source: ParkingSnapshot, elapsed: number): ParkingSnapshot {
   const snapshot = structuredClone(source);
@@ -99,6 +99,16 @@ export function createHttpParkingApi(options: Options = {}) {
   }
 
   return {
+    async readLegacyTelemetry(): Promise<LegacyTelemetry> {
+      const generation = epoch;
+      const body = await getJson('/diagnostics/legacy');
+      if (generation !== epoch || disposed || !validLegacy(body)) throw new Error('Diagnostic v1 indisponibil.');
+      if (body.quality === 'reported' && (!body.connected || !body.enabled || !body.selected || body.deviceKnown !== true
+        || body.occupied === null || body.ageMs === null || body.ageMs >= body.staleAfterMs
+        || body.rawRegisters === null || body.rawRegisters[0] !== body.unitId || body.rawRegisters[1] !== 256
+        || body.rawRegisters[3] !== Number(body.occupied) || !(body.rawRegisters[5] & 1))) throw new Error('Diagnostic v1 incoerent.');
+      return body;
+    },
     getSnapshot: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener);

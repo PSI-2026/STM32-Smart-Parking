@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiAccess, ApiAccessMenu } from './components/ApiAccess';
+import { LegacySensor } from './components/LegacySensor';
 import { getBarrierState, getOccupancy, getSlotState, isNodeAvailable } from './api/selectors';
 import type { ParkingSlot, ParkingSnapshot } from './api/types';
 import { BackendConnection } from './components/BackendConnection';
@@ -31,6 +32,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'active' | 'history'>('active');
+  const [legacySelected, setLegacySelected] = useState(false);
+  const legacyMode = snapshot?.mode === 'hardware' && legacySelected;
   const gatewayOnline = snapshot !== null && isNodeAvailable(snapshot, 'G');
 
   useEffect(() => {
@@ -76,7 +79,10 @@ export function App() {
       <header className="topbar">
         <div className="breadcrumb">Smart Parking <span>/</span><strong>{titles[view]}</strong></div>
         {snapshot && <div className="topbar-status">
-          <span className="simulation-label"><span />{snapshot.mode === 'hardware' ? 'Mod hardware' : 'Simulare backend'}</span>
+          <span className="simulation-label"><span />{
+            legacyMode ? 'Profil v1 · doar citire'
+              : snapshot.mode === 'hardware' ? 'Mod hardware' : 'Simulare backend'
+          }</span>
           <span className="topbar-divider" />
           <ApiAccessMenu />
         </div>}
@@ -84,19 +90,34 @@ export function App() {
       <main id="main" tabIndex={-1}>
         <div className="page-heading"><h1>{titles[view]}</h1></div>
         <ApiAccess api={api} />
-        {snapshot && !gatewayOnline && <div className="connection-alert" role="alert"><Icon name="alert" size={18} />Gateway indisponibil. Datele senzorilor sunt necunoscute.</div>}
 
-        {view === 'overview' && snapshot && <>
+        {snapshot?.mode === 'hardware' && <LegacySensor onSelected={setLegacySelected} />}
+
+        {snapshot && !gatewayOnline && !legacyMode && (
+          <div className="connection-alert" role="alert">
+            <Icon name="alert" size={18} />
+            Gateway indisponibil. Datele senzorilor sunt necunoscute.
+          </div>
+        )}
+
+        {view === 'overview' && snapshot && !legacyMode && <>
           <section className="panel parking-overview" aria-labelledby="parking-overview-title">
             <div className="panel-heading parking-overview-heading">
-              <div><h2 id="parking-overview-title">Situația parcării</h2><OccupancySummary snapshot={snapshot} /><p role="status">Capacitate disponibilă: {snapshot.capacity?.available ?? 'necunoscută'} · Rezervări în curs: {snapshot.capacity?.outstandingClaims ?? '—'}</p></div>
+              <div>
+                <h2 id="parking-overview-title">Situația parcării</h2>
+                <OccupancySummary snapshot={snapshot} />
+                <p role="status">Capacitate disponibilă: {snapshot.capacity?.available ?? 'necunoscută'} · Rezervări în curs: {snapshot.capacity?.outstandingClaims ?? '—'}</p>
+              </div>
             </div>
-            <div className="parking-overview-body"><ParkingMap snapshot={snapshot} onSlot={showSession} /><AccessPanel snapshot={snapshot} /></div>
+            <div className="parking-overview-body">
+              <ParkingMap snapshot={snapshot} onSlot={showSession} />
+              <AccessPanel snapshot={snapshot} />
+            </div>
           </section>
           <SessionsPanel snapshot={snapshot} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} />
         </>}
         {view === 'system' && <div className="system-sections">
-          <Diagnostics snapshot={snapshot} />
+          <Diagnostics snapshot={legacyMode ? null : snapshot} />
           {snapshot && <Events snapshot={snapshot} onExport={() => exportEvents(snapshot)} />}
         </div>}
 

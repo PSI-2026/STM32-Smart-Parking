@@ -7,6 +7,7 @@ async function submit(request: APIRequestContext, commandId: string, action: obj
   const url = 'http://127.0.0.1:18000/api/v1/commands';
   const admission = await request.post(url, { data: { commandId, action }, headers });
   expect(admission.status()).toBe(202);
+
   let result: { status?: string; sessionId?: string } = {};
   await expect.poll(async () => {
     const response = await request.get(`${url}/${commandId}`, { headers });
@@ -15,6 +16,52 @@ async function submit(request: APIRequestContext, commandId: string, action: obj
   }, { timeout: 10000 }).toBe('done');
   return result.sessionId;
 }
+
+test('v1 diagnostic card shows P01 as free, occupied, or unknown', async ({ page }) => {
+  let occupied = false;
+  let unavailable = false;
+
+  await page.route('**/api/v1/diagnostics/legacy', async route => {
+    if (unavailable) return route.abort('failed');
+    return route.fulfill({
+      json: {
+        profile: 'hybrid-v1-readonly',
+        selected: true,
+        enabled: true,
+        readOnly: true,
+        unitId: 1,
+        protocolVersion: 256,
+        connected: true,
+        quality: 'reported',
+        observedAt: Date.now(),
+        ageMs: 0,
+        staleAfterMs: 2000,
+        deviceHealth: 1,
+        physicalSlotId: 1,
+        deviceKnown: true,
+        occupied,
+        rawRegisters: [1, 256, 1, Number(occupied), Number(occupied), 1],
+        freshnessGuarantee: 'communication-only',
+        message: 'UI test fixture',
+      },
+    });
+  });
+
+  await page.goto('http://127.0.0.1:15174');
+  await page.getByLabel('Token de acces', { exact: true }).fill(process.env.PARKING_E2E_TOKEN!);
+  await page.getByRole('button', { name: 'Conectează', exact: true }).click();
+
+  const sensor = page.getByRole('region', { name: 'Senzor fizic v1.0' });
+  await expect(sensor.getByText('P01 liber (raportat de placă)', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Intrare vehicul', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Situația parcării' })).toHaveCount(0);
+
+  occupied = true;
+  await expect(sensor.getByText('P01 ocupat (raportat de placă)', { exact: true })).toBeVisible();
+
+  unavailable = true;
+  await expect(sensor.getByText('P01 necunoscut', { exact: true })).toBeVisible();
+});
 
 test('dashboard reads parking, sessions, payments and history from FastAPI', async ({ page, request }) => {
   await page.setViewportSize({ width: 1600, height: 900 });

@@ -2,6 +2,10 @@
 
 Dashboard React + TypeScript + Vite în limba română, destinat monitorizării.
 Datele parcării se citesc din backend prin cereri HTTP `GET`.
+Profilul hardware `hybrid-v1-readonly` afișează separat senzorul fizic P01,
+cu actualizare periodică și expirare locală. P02–P04 și capacitatea rămân
+necunoscute; accesul, plata și sesiunile sunt dezactivate. Configurarea plăcii
+și limitele observației sunt în [LEGACY_READONLY.md](../backend/LEGACY_READONLY.md).
 
 ## Pornire
 
