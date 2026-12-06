@@ -209,6 +209,8 @@ select { border-color: #d4e1ed; background: #f5f8fc; color: #466782; }
 .sessions-panel th { padding-block: 10px; }
 .sessions-panel td { padding-block: 12px; }
 .sessions-panel .table-footer { padding: 10px 21px; }
+.session-history-footer { flex-wrap: wrap; gap: 8px; }
+.session-history-footer .button { margin-left: auto; }
 #sessions-title { scroll-margin-top: 20px; }
 #sessions-title:focus { outline: none; }
 .system-sections { display: grid; gap: 16px; }

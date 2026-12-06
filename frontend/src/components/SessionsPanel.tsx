@@ -1,5 +1,8 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { parkingApi } from '../api';
 import { getBarrierState, getOccupancy, isNodeAvailable } from '../api/selectors';
-import type { ParkingAction, ParkingSession, ParkingSnapshot } from '../api/types';
+import type { ParkingAction, ParkingSession, ParkingSnapshot, SessionPage } from '../api/types';
 import { duration, money, time } from '../lib/format';
 import { Icon } from './Icon';
 
@@ -7,14 +10,23 @@ const labels: Record<ParkingSession['status'], string> = {
   pending_entry: 'Intrare în așteptare', active: 'Neplătit', paid: 'Plătit · demo',
   pending_exit: 'Ieșire în așteptare', completed: 'Încheiată', cancelled: 'Anulată',
 };
+const historyDate = new Intl.DateTimeFormat('ro-RO', { dateStyle: 'short', timeStyle: 'short' });
+
+function matchesPlate(session: ParkingSession, search: string) {
+  return session.plate.toLowerCase().includes(search.trim().toLowerCase());
+}
+
+function isClosed(session: ParkingSession) {
+  return session.status === 'completed' || session.status === 'cancelled';
+}
 
 export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, pending, send }: {
   snapshot: ParkingSnapshot; search: string; setSearch: (value: string) => void;
-  filter: 'active' | 'all'; setFilter: (value: 'active' | 'all') => void;
+  filter: 'active' | 'history'; setFilter: (value: 'active' | 'history') => void;
   pending: boolean; send: (action: ParkingAction) => Promise<boolean>;
 }) {
-  const sessions = snapshot.sessions.filter(session => (filter === 'all' || !['completed', 'cancelled'].includes(session.status))
-    && session.plate.toLowerCase().includes(search.trim().toLowerCase()));
+  const currentSessions = snapshot.sessions.filter(session => !isClosed(session) && matchesPlate(session, search));
+  const history = filter === 'history';
   const barrier = snapshot.barriers.find(item => item.id === 'exit')!;
   const canExit = (session: ParkingSession) => !pending && session.status === 'paid' && snapshot.apiConnection === 'online'
     && isNodeAvailable(snapshot, 'S4') && getBarrierState(snapshot, barrier) === 'CLOSED'
@@ -28,29 +40,114 @@ export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, 
       <div className="sessions-toolbar">
         <div className="segmented-control" aria-label="Filtrare sesiuni">
           <button aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>Curente</button>
-          <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Sesiuni primite</button>
+          <button aria-pressed={history} onClick={() => setFilter('history')}>Istoric</button>
         </div>
         <label className="search-field"><Icon name="search" size={17} />
           <input aria-label="Caută număr de înmatriculare" value={search} onChange={event => setSearch(event.target.value)} placeholder="Caută un număr…" />
         </label>
       </div>
     </div>
-    <div className="table-scroll"><table><thead><tr><th>VEHICUL</th><th>LOC</th><th>INTRARE / DURATĂ</th><th>TAXĂ SIMULATĂ</th><th>STARE</th><th>ACȚIUNE</th></tr></thead>
-      <tbody>{sessions.map(session => <tr key={session.id}>
-        <td><span className="plate"><span className="plate-eu">RO</span>{session.plate}</span></td>
-        <td>{session.slotId === null ? 'Neatribuit' : `P0${session.slotId}`}</td>
-        <td>{time(session.enteredAt)}<div className="table-sub">{duration(session.enteredAt, session.exitedAt ?? snapshot.updatedAt)}</div></td>
-        <td>{money(session.amountDueBani)}</td>
-        <td><span className="badge">{labels[session.status]}</span></td>
-        <td>{session.status === 'active'
-          ? <button className="button small secondary" disabled={pending || snapshot.apiConnection !== 'online'}
+    {history ? (
+      snapshot.apiConnection === 'online'
+        ? <SessionHistory search={search} />
+        : <div className="table-footer" role="status">Conectează API-ul pentru a vedea istoricul.</div>
+    ) : currentSessions.length ? (
+      <SessionTable sessions={currentSessions} snapshotTime={snapshot.updatedAt} renderAction={session => {
+        if (session.status === 'active') return (
+          <button className="button small secondary" disabled={pending || snapshot.apiConnection !== 'online'}
             onClick={() => void send({ type: 'pay', sessionId: session.id })}>Plată demo</button>
-          : session.status === 'paid'
-            ? <button className="button small exit-button" disabled={!canExit(session)}
-              onClick={() => void send({ type: 'exit', sessionId: session.id })}>Autorizează ieșirea</button>
-            : <span>{session.status === 'completed' ? time(session.exitedAt) : labels[session.status]}</span>}</td>
-      </tr>)}</tbody>
-    </table>{sessions.length === 0 && <div className="empty-state"><strong>Nicio sesiune disponibilă</strong><p>Sunt afișate sesiunile furnizate în snapshot-ul backendului.</p></div>}</div>
-    <div className="table-footer">Tariful și soldul sunt calculate de backend. Istoricul închis este disponibil separat prin API-ul paginat.</div>
+        );
+        if (session.status === 'paid') return (
+          <button className="button small exit-button" disabled={!canExit(session)}
+            onClick={() => void send({ type: 'exit', sessionId: session.id })}>Autorizează ieșirea</button>
+        );
+        return labels[session.status];
+      }} />
+    ) : (
+      <div className="empty-state"><strong>{search.trim() ? 'Nicio sesiune curentă pentru acest număr' : 'Nicio sesiune curentă'}</strong></div>
+    )}
   </section>;
+}
+
+function SessionTable({ sessions, snapshotTime, renderAction }: {
+  sessions: ParkingSession[];
+  snapshotTime?: number;
+  renderAction?: (session: ParkingSession) => ReactNode;
+}) {
+  const history = renderAction === undefined;
+  return <div className="table-scroll">
+    <table>
+      <thead><tr><th>VEHICUL</th><th>LOC</th><th>INTRARE / DURATĂ</th><th>DE PLATĂ</th><th>STARE</th><th>{history ? 'IEȘIRE' : 'ACȚIUNE'}</th></tr></thead>
+      <tbody>{sessions.map(session => {
+        const end = session.exitedAt ?? snapshotTime;
+        const enteredAt = history && session.enteredAt !== null ? historyDate.format(session.enteredAt) : time(session.enteredAt);
+        return <tr key={session.id}>
+          <td><span className="plate"><span className="plate-eu">RO</span>{session.plate}</span></td>
+          <td>{session.slotId === null ? 'Neatribuit' : `P0${session.slotId}`}</td>
+          <td>{enteredAt}{session.enteredAt !== null && end !== undefined && <div className="table-sub">{duration(session.enteredAt, end)}</div>}</td>
+          <td>
+            {money(session.amountDueBani)}
+            {session.paidBani > 0 && <div className="table-sub">Achitat: {money(session.paidBani)}</div>}
+          </td>
+          <td><span className="badge">{labels[session.status]}</span></td>
+          <td>{renderAction ? renderAction(session) : session.exitedAt === null ? '—' : historyDate.format(session.exitedAt)}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+function SessionHistory({ search }: { search: string }) {
+  const [page, setPage] = useState<SessionPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const request = useRef<AbortController | null>(null);
+
+  const loadPage = useCallback(async (cursor: string | null) => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const next = await parkingApi.listSessions(cursor, controller.signal);
+      const items = next.items.filter(isClosed);
+      if (!controller.signal.aborted) {
+        setPage(previous => ({ items: cursor === null ? items : [...(previous?.items ?? []), ...items], nextCursor: next.nextCursor }));
+      }
+    } catch {
+      if (!controller.signal.aborted) setFailed(true);
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPage(null);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [loadPage]);
+
+  const sessions = page?.items.filter(session => matchesPlate(session, search)) ?? [];
+  const nextCursor = page?.nextCursor ?? null;
+  return <>
+    {sessions.length ? <SessionTable sessions={sessions} /> : !loading && page && (
+      <div className="empty-state"><strong>{search.trim() ? 'Nicio sesiune pentru acest număr' : 'Nicio sesiune încheiată sau anulată'}</strong>
+        {nextCursor !== null && <p>Poți încărca pagini mai vechi.</p>}
+      </div>
+    )}
+    {(loading || failed || nextCursor !== null) && <div className="table-footer session-history-footer">
+      {loading && <span role="status">Se încarcă istoricul…</span>}
+      {failed && <span role="status">Istoricul nu a putut fi încărcat.</span>}
+      {!loading && !failed && search.trim() && <span>Căutarea se aplică paginilor încărcate.</span>}
+      {!loading && (failed || nextCursor !== null) && <button className="button secondary small" onClick={() => void loadPage(nextCursor)}>
+        {failed ? 'Reîncearcă' : 'Arată mai multe sesiuni'}
+      </button>}
+    </div>}
+  </>;
 }

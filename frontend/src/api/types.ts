@@ -47,6 +47,11 @@ export interface ParkingSession {
   paidBani: number;
 }
 
+export interface SessionPage {
+  items: ParkingSession[];
+  nextCursor: string | null;
+}
+
 export interface ParkingEvent {
   id: string;
   at: number;

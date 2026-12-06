@@ -48,7 +48,7 @@ export function App() {
   const pendingRef = useRef(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'active' | 'all'>('active');
+  const [filter, setFilter] = useState<'active' | 'history'>('active');
   const [unresolved, setUnresolved] = useState<PendingRequest | null>(restoredRequest);
   const busy = pending || unresolved !== null;
   const counts = getOccupancy(snapshot);
@@ -104,7 +104,7 @@ export function App() {
     anchor.download = `smart-parking-demo-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
-    setNotice({ message: 'Evenimentele și comenzile afișate au fost exportate în JSON.', error: false });
+    setNotice({ message: 'Jurnalul și datele despre comenzi au fost exportate în JSON.', error: false });
   };
 
   return <div className="app-shell">
@@ -137,6 +137,7 @@ export function App() {
           const state = getSlotState(snapshot, slot);
           const session = snapshot.sessions.find((item) => item.id === slot.sessionId && item.status !== 'completed');
           if (state !== 'unknown' && session) {
+            setFilter('active');
             setSearch(session.plate);
             const heading = document.getElementById('sessions-title');
             heading?.scrollIntoView({ behavior: 'smooth', block: 'start' });

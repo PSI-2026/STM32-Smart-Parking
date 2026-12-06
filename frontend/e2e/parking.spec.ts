@@ -16,9 +16,15 @@ test('React → HTTP adapter → Vite proxy → FastAPI: enter, pay, exit', asyn
   await expect(row.getByText('Neplătit', { exact: true })).toBeVisible();
   await row.getByRole('button', { name: 'Plată demo', exact: true }).click();
   await expect(row.getByText('Plătit · demo', { exact: true })).toBeVisible();
+  await expect(row.getByText(/^Achitat: 5,00\s+RON$/)).toBeVisible();
   await row.getByRole('button', { name: 'Autorizează ieșirea', exact: true }).click();
   await expect(row).toHaveCount(0);
   await expect(page.getByText('Capacitate disponibilă: 4', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Istoric', exact: true }).click();
+  await expect(row.getByText('Încheiată', { exact: true })).toBeVisible();
+  await expect(row.getByText(/^Achitat: 5,00\s+RON$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Curente', exact: true }).click();
+  await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Sistem', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Date persistente' })).toBeDisabled();
   expect(pageErrors).toEqual([]);

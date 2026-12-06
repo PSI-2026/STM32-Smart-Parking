@@ -31,6 +31,36 @@ describe('HTTP ParkingApi', () => {
     api.dispose();
   });
 
+  it('loads history with the runtime token and encodes the server cursor', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => url === '/api/v1/snapshot'
+      ? json(unknown)
+      : json({ items: [], nextCursor: null }));
+    const api = createHttpParkingApi({ fetch: fetcher });
+    api.setAccessToken('history-token');
+
+    await expect(api.listSessions('opaque+cursor')).resolves.toEqual({ items: [], nextCursor: null });
+    const pageCall = fetcher.mock.calls.find(([url]) => url === '/api/v1/sessions?limit=20&cursor=opaque%2Bcursor');
+    expect(pageCall).toBeDefined();
+    expect(new Headers(pageCall?.[1]?.headers).get('Authorization')).toBe('Bearer history-token');
+    api.dispose();
+  });
+
+  it('rejects an invalid history response and discards results from a previous login', async () => {
+    let resolvePage!: (response: Response) => void;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ items: [{ id: 'incomplete' }], nextCursor: null }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolvePage = resolve; }))
+      .mockImplementation(async () => json(unknown));
+    const api = createHttpParkingApi({ fetch: fetcher });
+
+    await expect(api.listSessions(null)).rejects.toThrow('Istoric incompatibil');
+    const pendingHistory = api.listSessions(null);
+    api.setAccessToken('different-token');
+    resolvePage(json({ items: [], nextCursor: null }));
+    await expect(pendingHistory).rejects.toMatchObject({ name: 'AbortError' });
+    api.dispose();
+  });
+
   it('preserves the synchronous cache reference until publication and prevents overlapping polls', async () => {
     let resolve!: (response: Response) => void;
     const fetcher = vi.fn<typeof fetch>().mockImplementation(() => new Promise(r => { resolve = r; }));

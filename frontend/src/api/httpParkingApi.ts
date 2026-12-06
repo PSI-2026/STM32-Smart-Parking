@@ -1,5 +1,5 @@
-import type { CommandResult, ParkingAction, ParkingApi, ParkingSnapshot } from './types';
-import { assertTopology, validCommand, validError, validRequest, validSnapshot } from './wire';
+import type { CommandResult, ParkingAction, ParkingApi, ParkingSnapshot, SessionPage } from './types';
+import { assertTopology, validCommand, validError, validRequest, validSessionPage, validSnapshot } from './wire';
 
 export function unknownSnapshot(): ParkingSnapshot {
   const observation = { quality: 'unknown' as const, ageMs: null, updatedAt: null };
@@ -55,7 +55,13 @@ interface Options {
   commandTimeoutMs?: number;
 }
 
-export function createHttpParkingApi(options: Options = {}): ParkingApi & { setAccessToken: (token: string) => void; dispose: () => void } {
+interface HttpParkingApi extends ParkingApi {
+  listSessions: (cursor: string | null, signal?: AbortSignal) => Promise<SessionPage>;
+  setAccessToken: (token: string) => void;
+  dispose: () => void;
+}
+
+export function createHttpParkingApi(options: Options = {}): HttpParkingApi {
   const request = options.fetch ?? fetch;
   const now = options.now ?? (() => performance.now());
   const pollMs = options.pollMs ?? 500;
@@ -78,7 +84,8 @@ export function createHttpParkingApi(options: Options = {}): ParkingApi & { setA
     const controller = new AbortController(); controllers.add(controller);
     const deadline = setTimeout(() => controller.abort(), Math.max(1, timeout));
     try {
-      const response = await request('/api/v1' + path, { ...init, signal: controller.signal, cache: 'no-store',
+      const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal;
+      const response = await request('/api/v1' + path, { ...init, signal, cache: 'no-store',
         headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers } });
       const body: unknown = await response.json();
       if (!response.ok) {
@@ -164,6 +171,17 @@ export function createHttpParkingApi(options: Options = {}): ParkingApi & { setA
       return () => { listeners.delete(listener); if (!listeners.size && timer !== null) { clearInterval(timer); timer = null; } };
     },
     refresh, execute,
+    async listSessions(cursor, signal) {
+      if (disposed) throw new Error('Adaptor închis.');
+      const generation = epoch;
+      const query = new URLSearchParams({ limit: '20' });
+      if (cursor !== null) query.set('cursor', cursor);
+      const body = await json(`/sessions?${query}`, { signal });
+      signal?.throwIfAborted();
+      if (disposed || generation !== epoch) throw new DOMException('Accesul la API s-a schimbat.', 'AbortError');
+      if (!validSessionPage(body)) throw new Error('Istoric incompatibil cu API v1.');
+      return body;
+    },
     reset() { throw new Error('Resetarea datelor persistente nu este disponibilă prin API.'); },
     setAccessToken(value) {
       token = value.trim(); epoch++; sample = null;
