@@ -14,16 +14,19 @@ describe('HTTP ParkingApi', () => {
       unitId: 1, protocolVersion: 256, connected: true, quality: 'reported', observedAt: 1800000000000,
       ageMs: 10, staleAfterMs: 2000, deviceHealth: 1, physicalSlotId: 1, deviceKnown: true,
       occupied: false, rawRegisters: [1, 256, 1, 0, 0, 1], freshnessGuarantee: 'communication-only', message: 'v1' };
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json(diagnostic));
+    let legacyResponse = diagnostic;
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async path =>
+      json(path === '/api/v1/snapshot' ? unknown : legacyResponse));
     const api = createHttpParkingApi({ fetch: fetcher });
     api.setAccessToken('readonly-token');
+    await vi.waitFor(() => expect(api.getSnapshot().status).toBe('online'));
     expect((await api.readLegacyTelemetry()).occupied).toBe(false);
     const call = fetcher.mock.calls.find(([path]) => path === '/api/v1/diagnostics/legacy');
     expect(call).toBeDefined();
     expect(new Headers(call?.[1]?.headers).get('Authorization')).toBe('Bearer readonly-token');
-    expect(api.getSnapshot().capacity?.available).toBeNull();
+    expect(api.getSnapshot().snapshot?.capacity?.available).toBeNull();
     for (const change of [{ ageMs: 2000 }, { rawRegisters: [1, 256, 1, 1, 1, 1] }, { deviceKnown: false }]) {
-      fetcher.mockResolvedValueOnce(json({ ...diagnostic, ...change }));
+      legacyResponse = { ...diagnostic, ...change };
       await expect(api.readLegacyTelemetry()).rejects.toThrow();
     }
     api.dispose();
