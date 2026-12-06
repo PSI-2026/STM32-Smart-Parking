@@ -43,7 +43,7 @@ export function Events({ snapshot, onExport }: { snapshot: ParkingSnapshot; onEx
         <label className="journal-level-filter"><span>Nivel</span><select aria-label="Nivelul evenimentelor" value={level} onChange={(event) => { setLevel(event.target.value as LevelFilter); setLimit(PAGE_SIZE); }}>
           {levels.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select></label>
-        <label className="search-field journal-search"><Icon name="search" size={17} /><input aria-label="Caută în evenimente" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} placeholder="Caută mesaj, nod sau vehicul…" />{query && <button className="icon-button" aria-label="Șterge căutarea din jurnal" onClick={() => { setQuery(''); setLimit(PAGE_SIZE); }}><Icon name="close" size={14} /></button>}</label>
+        <label className="search-field journal-search"><Icon name="search" size={17} /><input aria-label="Caută în evenimente" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} placeholder="Caută în mesaje…" />{query && <button className="icon-button" aria-label="Șterge căutarea din jurnal" onClick={() => { setQuery(''); setLimit(PAGE_SIZE); }}><Icon name="close" size={14} /></button>}</label>
       </div>
 
       {visible.length > 0 ? <ol className="journal-list" aria-label="Evenimente filtrate">

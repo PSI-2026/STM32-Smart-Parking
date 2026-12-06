@@ -86,6 +86,14 @@ export function App() {
   }
   const send: Send = action => unresolved ? Promise.resolve(false) : perform({ commandId: crypto.randomUUID(), action });
 
+  const enter = () => {
+    if (!canEnter) return Promise.resolve(false);
+    const commandId = crypto.randomUUID();
+    // API v1 requires plate for admission. Send a per-command reference and replay it with the original ID.
+    const reference = `R-${commandId.replaceAll('-', '').slice(-18).toUpperCase()}`;
+    return perform({ commandId, action: { type: 'enter', plate: reference } });
+  };
+
   useEffect(() => {
     if (!unresolved || pending) return;
     const command = snapshot.commands.find(item => item.commandId === unresolved.commandId);
@@ -138,7 +146,7 @@ export function App() {
           const session = snapshot.sessions.find((item) => item.id === slot.sessionId && item.status !== 'completed');
           if (state !== 'unknown' && session) {
             setFilter('active');
-            setSearch(session.plate);
+            setSearch(`P0${slotId}`);
             const heading = document.getElementById('sessions-title');
             heading?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             heading?.focus({ preventScroll: true });
@@ -161,7 +169,7 @@ export function App() {
     </div>
 
     {sensorsOpen && snapshot.mode === 'simulation' && <SensorDrawer snapshot={snapshot} pending={busy} onAction={send} onClose={() => setSensorsOpen(false)} />}
-    {entryOpen && <EntryDialog pending={pending} blocked={unresolved !== null && !pending} onClose={() => setEntryOpen(false)} onEnter={(plate) => send({ type: 'enter', plate })} />}
+    {entryOpen && <EntryDialog pending={pending} blocked={!canEnter} onClose={() => setEntryOpen(false)} onEnter={enter} />}
     <div className="notification-region" aria-live="polite" aria-atomic="true">{notice && <div className={`toast ${notice.error ? 'toast-error' : ''}`}><Icon name={notice.error ? 'alert' : 'check'} size={20} /><span>{notice.message}</span><button className="icon-button" aria-label="Închide notificarea" onClick={() => setNotice(null)}><Icon name="close" size={17} /></button></div>}</div>
   </div>;
 }
@@ -198,9 +206,13 @@ function ParkingMap({ snapshot, onSlot }: {
 function Slot({ slotId, snapshot, onClick }: { slotId: number; snapshot: ParkingSnapshot; onClick: () => void }) {
   const slot = snapshot.slots.find((item) => item.id === slotId)!;
   const state = getSlotState(snapshot, slot);
-  const session = snapshot.sessions.find((item) => item.id === slot.sessionId);
-  const label = state === 'free' ? 'Disponibil' : state === 'occupied' ? 'Ocupat' : 'Necunoscut';
-  return <button className={`parking-slot ${state}`} onClick={onClick} aria-label={`P0${slot.id}, ${label}${state === 'occupied' && session ? `, ${session.plate}` : ''}`}><span className="slot-heading"><strong>P0{slot.id}</strong><small>{slot.nodeId}</small></span><span className="slot-middle">{state === 'occupied' ? <CarTop occupied /> : state === 'free' ? <span className="slot-p">P</span> : <span className="slot-question">?</span>}</span><span className="slot-label">{state === 'occupied' ? session?.plate ?? 'Vehicul detectat' : label}</span><span className={`slot-state-dot ${state}`} /></button>;
+  const label = state === 'free' ? 'Disponibil' : state === 'occupied' ? (slot.sessionId ? 'Ocupat' : 'Vehicul detectat') : 'Necunoscut';
+  return <button className={`parking-slot ${state}`} onClick={onClick} aria-label={`P0${slot.id}, ${label}`}>
+    <span className="slot-heading"><strong>P0{slot.id}</strong><small>{slot.nodeId}</small></span>
+    <span className="slot-middle">{state === 'occupied' ? <CarTop occupied /> : state === 'free' ? <span className="slot-p">P</span> : <span className="slot-question">?</span>}</span>
+    <span className="slot-label">{label}</span>
+    <span className={`slot-state-dot ${state}`} />
+  </button>;
 }
 
 const barrierLabels = { CLOSED: 'Închisă', OPENING: 'Se deschide', OPEN: 'Deschisă', CLOSING: 'Se închide', FAULT: 'Interblocare', UNKNOWN: 'Necunoscută' };

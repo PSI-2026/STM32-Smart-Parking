@@ -12,8 +12,9 @@ const labels: Record<ParkingSession['status'], string> = {
 };
 const historyDate = new Intl.DateTimeFormat('ro-RO', { dateStyle: 'short', timeStyle: 'short' });
 
-function matchesPlate(session: ParkingSession, search: string) {
-  return session.plate.toLowerCase().includes(search.trim().toLowerCase());
+function matchesSearch(session: ParkingSession, search: string) {
+  const query = search.trim().toUpperCase();
+  return session.id.toUpperCase().includes(query) || (session.slotId !== null && `P0${session.slotId}` === query);
 }
 
 function isClosed(session: ParkingSession) {
@@ -25,7 +26,7 @@ export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, 
   filter: 'active' | 'history'; setFilter: (value: 'active' | 'history') => void;
   pending: boolean; send: (action: ParkingAction) => Promise<boolean>;
 }) {
-  const currentSessions = snapshot.sessions.filter(session => !isClosed(session) && matchesPlate(session, search));
+  const currentSessions = snapshot.sessions.filter(session => !isClosed(session) && matchesSearch(session, search));
   const history = filter === 'history';
   const barrier = snapshot.barriers.find(item => item.id === 'exit')!;
   const canExit = (session: ParkingSession) => !pending && session.status === 'paid' && snapshot.apiConnection === 'online'
@@ -43,7 +44,7 @@ export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, 
           <button aria-pressed={history} onClick={() => setFilter('history')}>Istoric</button>
         </div>
         <label className="search-field"><Icon name="search" size={17} />
-          <input aria-label="Caută număr de înmatriculare" value={search} onChange={event => setSearch(event.target.value)} placeholder="Caută un număr…" />
+          <input aria-label="Caută după codul sesiunii sau loc" value={search} onChange={event => setSearch(event.target.value)} placeholder="Caută cod sau loc…" />
         </label>
       </div>
     </div>
@@ -64,7 +65,7 @@ export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, 
         return labels[session.status];
       }} />
     ) : (
-      <div className="empty-state"><strong>{search.trim() ? 'Nicio sesiune curentă pentru acest număr' : 'Nicio sesiune curentă'}</strong></div>
+      <div className="empty-state"><strong>{search.trim() ? 'Nicio sesiune curentă pentru această căutare' : 'Nicio sesiune curentă'}</strong></div>
     )}
   </section>;
 }
@@ -77,12 +78,12 @@ function SessionTable({ sessions, snapshotTime, renderAction }: {
   const history = renderAction === undefined;
   return <div className="table-scroll">
     <table>
-      <thead><tr><th>VEHICUL</th><th>LOC</th><th>INTRARE / DURATĂ</th><th>DE PLATĂ</th><th>STARE</th><th>{history ? 'IEȘIRE' : 'ACȚIUNE'}</th></tr></thead>
+      <thead><tr><th>SESIUNE</th><th>LOC</th><th>INTRARE / DURATĂ</th><th>DE PLATĂ</th><th>STARE</th><th>{history ? 'IEȘIRE' : 'ACȚIUNE'}</th></tr></thead>
       <tbody>{sessions.map(session => {
         const end = session.exitedAt ?? snapshotTime;
         const enteredAt = history && session.enteredAt !== null ? historyDate.format(session.enteredAt) : time(session.enteredAt);
         return <tr key={session.id}>
-          <td><span className="plate"><span className="plate-eu">RO</span>{session.plate}</span></td>
+          <td><code title={session.id}>{session.id.slice(0, 8).toUpperCase()}</code></td>
           <td>{session.slotId === null ? 'Neatribuit' : `P0${session.slotId}`}</td>
           <td>{enteredAt}{session.enteredAt !== null && end !== undefined && <div className="table-sub">{duration(session.enteredAt, end)}</div>}</td>
           <td>
@@ -133,11 +134,11 @@ function SessionHistory({ search }: { search: string }) {
     };
   }, [loadPage]);
 
-  const sessions = page?.items.filter(session => matchesPlate(session, search)) ?? [];
+  const sessions = page?.items.filter(session => matchesSearch(session, search)) ?? [];
   const nextCursor = page?.nextCursor ?? null;
   return <>
     {sessions.length ? <SessionTable sessions={sessions} /> : !loading && page && (
-      <div className="empty-state"><strong>{search.trim() ? 'Nicio sesiune pentru acest număr' : 'Nicio sesiune încheiată sau anulată'}</strong>
+      <div className="empty-state"><strong>{search.trim() ? 'Nicio sesiune pentru această căutare' : 'Nicio sesiune încheiată sau anulată'}</strong>
         {nextCursor !== null && <p>Poți încărca pagini mai vechi.</p>}
       </div>
     )}
