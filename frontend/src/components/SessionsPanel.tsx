@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { parkingApi } from '../api';
-import { getBarrierState, getOccupancy, isNodeAvailable } from '../api/selectors';
-import type { ParkingAction, ParkingSession, ParkingSnapshot, SessionPage } from '../api/types';
+import type { ParkingSession, ParkingSnapshot, SessionPage } from '../api/types';
 import { duration, money, time } from '../lib/format';
 import { Icon } from './Icon';
 
@@ -21,22 +19,17 @@ function isClosed(session: ParkingSession) {
   return session.status === 'completed' || session.status === 'cancelled';
 }
 
-export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, pending, send }: {
+export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter }: {
   snapshot: ParkingSnapshot; search: string; setSearch: (value: string) => void;
   filter: 'active' | 'history'; setFilter: (value: 'active' | 'history') => void;
-  pending: boolean; send: (action: ParkingAction) => Promise<boolean>;
 }) {
   const currentSessions = snapshot.sessions.filter(session => !isClosed(session) && matchesSearch(session, search));
   const history = filter === 'history';
-  const barrier = snapshot.barriers.find(item => item.id === 'exit')!;
-  const canExit = (session: ParkingSession) => !pending && session.status === 'paid' && snapshot.apiConnection === 'online'
-    && isNodeAvailable(snapshot, 'S4') && getBarrierState(snapshot, barrier) === 'CLOSED'
-    && barrier.obstacle === false && getOccupancy(snapshot).unknown === 0;
   return <section className="panel sessions-panel" aria-labelledby="sessions-title">
     <div className="panel-heading sessions-heading">
       <div className="sessions-heading-copy">
         <h2 id="sessions-title" tabIndex={-1}>Sesiuni de parcare</h2>
-        <p>Tarif backend: {snapshot.mode === 'unknown' ? '—' : money(snapshot.hourlyRateBani)} / oră. Plata este simulată.</p>
+        <p>Tarif backend: {money(snapshot.hourlyRateBani)} / oră. Plata este simulată.</p>
       </div>
       <div className="sessions-toolbar">
         <div className="segmented-control" aria-label="Filtrare sesiuni">
@@ -49,36 +42,23 @@ export function SessionsPanel({ snapshot, search, setSearch, filter, setFilter, 
       </div>
     </div>
     {history ? (
-      snapshot.apiConnection === 'online'
-        ? <SessionHistory search={search} />
-        : <div className="table-footer" role="status">Conectează API-ul pentru a vedea istoricul.</div>
+      <SessionHistory search={search} />
     ) : currentSessions.length ? (
-      <SessionTable sessions={currentSessions} snapshotTime={snapshot.updatedAt} renderAction={session => {
-        if (session.status === 'active') return (
-          <button className="button small secondary" disabled={pending || snapshot.apiConnection !== 'online'}
-            onClick={() => void send({ type: 'pay', sessionId: session.id })}>Plată demo</button>
-        );
-        if (session.status === 'paid') return (
-          <button className="button small exit-button" disabled={!canExit(session)}
-            onClick={() => void send({ type: 'exit', sessionId: session.id })}>Autorizează ieșirea</button>
-        );
-        return labels[session.status];
-      }} />
+      <SessionTable sessions={currentSessions} snapshotTime={snapshot.updatedAt} />
     ) : (
       <div className="empty-state"><strong>{search.trim() ? 'Nicio sesiune curentă pentru această căutare' : 'Nicio sesiune curentă'}</strong></div>
     )}
   </section>;
 }
 
-function SessionTable({ sessions, snapshotTime, renderAction }: {
+function SessionTable({ sessions, snapshotTime }: {
   sessions: ParkingSession[];
   snapshotTime?: number;
-  renderAction?: (session: ParkingSession) => ReactNode;
 }) {
-  const history = renderAction === undefined;
+  const history = snapshotTime === undefined;
   return <div className="table-scroll">
     <table>
-      <thead><tr><th>SESIUNE</th><th>LOC</th><th>INTRARE / DURATĂ</th><th>DE PLATĂ</th><th>STARE</th><th>{history ? 'IEȘIRE' : 'ACȚIUNE'}</th></tr></thead>
+      <thead><tr><th>SESIUNE</th><th>LOC</th><th>INTRARE / DURATĂ</th><th>DE PLATĂ</th><th>STARE</th>{history && <th>IEȘIRE</th>}</tr></thead>
       <tbody>{sessions.map(session => {
         const end = session.exitedAt ?? snapshotTime;
         const enteredAt = history && session.enteredAt !== null ? historyDate.format(session.enteredAt) : time(session.enteredAt);
@@ -91,7 +71,7 @@ function SessionTable({ sessions, snapshotTime, renderAction }: {
             {session.paidBani > 0 && <div className="table-sub">Achitat: {money(session.paidBani)}</div>}
           </td>
           <td><span className="badge">{labels[session.status]}</span></td>
-          <td>{renderAction ? renderAction(session) : session.exitedAt === null ? '—' : historyDate.format(session.exitedAt)}</td>
+          {history && <td>{session.exitedAt === null ? '—' : historyDate.format(session.exitedAt)}</td>}
         </tr>;
       })}</tbody>
     </table>

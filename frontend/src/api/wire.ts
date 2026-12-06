@@ -1,14 +1,12 @@
 import Ajv2020 from 'ajv/dist/2020';
 import specification from '../../../backend/contracts/openapi.v1.json';
-import type { CommandResult, ParkingSnapshot, SessionPage } from './types';
+import type { ParkingSnapshot, SessionPage } from './types';
 
 // One schema source for backend and browser. No permissive JSON-to-DTO cast.
 const ajv = new Ajv2020({ strict: false, validateFormats: false });
 ajv.addSchema({ $id: 'parking-wire', components: specification.components });
 export const validSnapshot = ajv.compile<ParkingSnapshot>({ $ref: 'parking-wire#/components/schemas/ParkingSnapshot' });
 export const validSessionPage = ajv.compile<SessionPage>({ $ref: 'parking-wire#/components/schemas/SessionPage' });
-export const validCommand = ajv.compile<CommandResult>({ $ref: 'parking-wire#/components/schemas/CommandResult' });
-export const validRequest = ajv.compile({ $ref: 'parking-wire#/components/schemas/CommandRequest' });
 export const validError = ajv.compile<{ error: { code: string; message: string; retryable: boolean } }>({ $ref: 'parking-wire#/components/schemas/ApiError' });
 
 export function assertTopology(snapshot: ParkingSnapshot) {
