@@ -34,7 +34,7 @@ describe('HTTP ParkingApi', () => {
   it('starts unknown and uses protected HTTP snapshots instead of local demo data', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json(unknown));
     const api = createHttpParkingApi({ fetch: fetcher });
-    expect(api.getSnapshot()).toEqual({ status: 'loading', snapshot: null });
+    expect(api.getSnapshot()).toEqual({ status: 'loading', snapshot: null, hasCredential: false });
     api.setAccessToken('runtime-token');
     const unsubscribe = api.subscribe(() => {});
     await wait();
@@ -115,7 +115,7 @@ describe('HTTP ParkingApi', () => {
     api.refresh(); await wait();
     expect(api.getSnapshot().status).toBe('online');
     api.refresh(); await wait();
-    expect(api.getSnapshot()).toEqual({ status: 'offline', snapshot: null, message: 'Acces refuzat' });
+    expect(api.getSnapshot()).toEqual({ status: 'offline', snapshot: null, hasCredential: false, message: 'Acces refuzat' });
     api.refresh(); await wait();
     expect(api.getSnapshot().status).toBe('online');
     api.dispose();
@@ -141,7 +141,7 @@ describe('HTTP ParkingApi', () => {
     const api = createHttpParkingApi({ fetch: fetcher, now: () => Date.now() });
     const unsubscribe = api.subscribe(() => {});
     await vi.advanceTimersByTimeAsync(1500);
-    expect(api.getSnapshot()).toEqual({ status: 'unauthorized', snapshot: null });
+    expect(api.getSnapshot()).toEqual({ status: 'unauthorized', snapshot: null, hasCredential: false });
     expect(fetcher).toHaveBeenCalledTimes(1);
 
     api.setAccessToken('runtime-token');
@@ -150,8 +150,49 @@ describe('HTTP ParkingApi', () => {
     const calls = fetcher.mock.calls.length;
     api.setAccessToken(null);
     await vi.advanceTimersByTimeAsync(1500);
-    expect(api.getSnapshot()).toEqual({ status: 'idle', snapshot: null });
+    expect(api.getSnapshot()).toEqual({ status: 'idle', snapshot: null, hasCredential: false });
     expect(fetcher).toHaveBeenCalledTimes(calls);
     unsubscribe(); api.dispose();
+  });
+
+  it('cancels logout requests, ignores late snapshots, and allows a new credential', async () => {
+    vi.useFakeTimers();
+    let resolveBeforeLogin!: (response: Response) => void;
+    let resolveAfterLogin!: (response: Response) => void;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise(resolve => { resolveBeforeLogin = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveAfterLogin = resolve; }))
+      .mockImplementation(async () => json(unknown));
+    const api = createHttpParkingApi({ fetch: fetcher, now: () => Date.now() });
+    api.setAccessToken('old-token');
+    const unsubscribe = api.subscribe(() => {});
+    try {
+      expect(api.getSnapshot()).toEqual({ status: 'loading', snapshot: null, hasCredential: true });
+      const firstSignal = fetcher.mock.calls[0][1]?.signal;
+      api.setAccessToken(null);
+      expect(firstSignal?.aborted).toBe(true);
+      resolveBeforeLogin(json(unknown));
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(api.getSnapshot()).toEqual({ status: 'idle', snapshot: null, hasCredential: false });
+      await expect(api.readLegacyTelemetry()).rejects.toMatchObject({ name: 'AbortError' });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      api.setAccessToken('old-token');
+      const secondSignal = fetcher.mock.calls[1][1]?.signal;
+      api.setAccessToken(null);
+      expect(secondSignal?.aborted).toBe(true);
+      api.setAccessToken('new-token');
+      await vi.advanceTimersByTimeAsync(10);
+      const authenticated = api.getSnapshot();
+      expect(authenticated).toMatchObject({ status: 'online', hasCredential: true });
+      resolveAfterLogin(json(unknown));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(api.getSnapshot()).toBe(authenticated);
+      expect(fetcher.mock.calls.map(([, options]) => new Headers(options?.headers).get('Authorization')))
+        .toEqual(['Bearer old-token', 'Bearer old-token', 'Bearer new-token']);
+    } finally {
+      unsubscribe();
+      api.dispose();
+    }
   });
 });

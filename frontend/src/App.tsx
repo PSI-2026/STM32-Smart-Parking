@@ -78,13 +78,15 @@ export function App() {
     <div className="workspace">
       <header className="topbar">
         <div className="breadcrumb">Smart Parking <span>/</span><strong>{titles[view]}</strong></div>
-        {snapshot && <div className="topbar-status">
-          <span className="simulation-label"><span />{
-            legacyMode ? 'Profil v1 · doar citire'
-              : snapshot.mode === 'hardware' ? 'Mod hardware' : 'Simulare backend'
-          }</span>
-          <span className="topbar-divider" />
-          <ApiAccessMenu />
+        {(snapshot || api.hasCredential) && <div className="topbar-status">
+          {snapshot && <>
+            <span className="simulation-label"><span />{
+              legacyMode ? 'Profil v1 · doar citire'
+                : snapshot.mode === 'hardware' ? 'Mod hardware' : 'Simulare backend'
+            }</span>
+            <span className="topbar-divider" />
+          </>}
+          <ApiAccessMenu connected={api.status === 'online'} />
         </div>}
       </header>
       <main id="main" tabIndex={-1}>

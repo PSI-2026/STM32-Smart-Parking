@@ -193,3 +193,46 @@ test('sign-in becomes a header menu that is available from both pages', async ({
   await expect(access.getByRole('status')).toHaveText(prompt);
   await expect(field).toBeFocused();
 });
+
+test('can log out with an unavailable backend and stays disconnected after recovery', async ({ page }) => {
+  await page.clock.install();
+  let offline = false;
+  const authorization: (string | undefined)[] = [];
+  await page.route('**/api/v1/snapshot', async route => {
+    authorization.push(route.request().headers().authorization);
+    if (offline) await route.abort('failed');
+    else await route.continue();
+  });
+  await page.goto('http://127.0.0.1:15173');
+  const field = page.getByLabel('Token de acces', { exact: true });
+  const connect = page.getByRole('button', { name: 'Conectează', exact: true });
+  const connected = page.getByRole('button', { name: 'Backend conectat', exact: true });
+  const parking = page.getByRole('region', { name: 'Situația parcării' });
+  await field.fill(process.env.PARKING_E2E_TOKEN!);
+  await connect.click();
+  await expect(connected).toBeVisible();
+  await expect(parking).toBeVisible();
+
+  offline = true;
+  await expect(page.getByText('Datele backendului nu sunt disponibile.')).toBeVisible();
+  await expect(parking).toHaveCount(0);
+  await expect(connected).toHaveCount(0);
+  const access = page.getByRole('button', { name: 'Acces backend', exact: true });
+  await access.click();
+  await page.getByRole('button', { name: 'Deconectează', exact: true }).click();
+  await expect(access).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+
+  const callsAtLogout = authorization.length;
+  expect(authorization).toContain('Bearer ' + process.env.PARKING_E2E_TOKEN);
+  offline = false;
+  await page.clock.runFor(2000);
+  expect(authorization).toHaveLength(callsAtLogout);
+  await expect(parking).toHaveCount(0);
+
+  await field.fill(process.env.PARKING_E2E_TOKEN!);
+  await connect.click();
+  await expect(connected).toBeVisible();
+  await expect(parking).toBeVisible();
+});

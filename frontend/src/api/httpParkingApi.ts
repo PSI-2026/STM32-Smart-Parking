@@ -1,4 +1,4 @@
-import type { LegacyTelemetry, ParkingApiState, ParkingSnapshot } from './types';
+import type { LegacyTelemetry, ParkingApiState, ParkingSnapshot, ParkingSnapshotState } from './types';
 import { assertTopology, validError, validLegacy, validSessionPage, validSnapshot } from './wire';
 
 export function ageSnapshot(source: ParkingSnapshot, elapsed: number): ParkingSnapshot {
@@ -42,7 +42,7 @@ export function createHttpParkingApi(options: Options = {}) {
   const now = options.now ?? (() => performance.now());
   const pollMs = options.pollMs ?? 500;
   const requestTimeoutMs = options.requestTimeoutMs ?? 5000;
-  let state: ParkingApiState = { status: 'loading', snapshot: null };
+  let state: ParkingApiState = { status: 'loading', snapshot: null, hasCredential: false };
   let sample: ParkingSnapshot | null = null;
   let sampleStarted = 0;
   let token: string | null = '';
@@ -52,9 +52,13 @@ export function createHttpParkingApi(options: Options = {}) {
   let timer: ReturnType<typeof setInterval> | null = null;
   const listeners = new Set<() => void>();
   const controllers = new Set<AbortController>();
-  const publish = (next: ParkingApiState) => { state = next; listeners.forEach(listener => listener()); };
+  const publish = (next: ParkingSnapshotState) => {
+    state = { ...next, hasCredential: Boolean(token) };
+    listeners.forEach(listener => listener());
+  };
 
   async function getJson(path: string, signal?: AbortSignal) {
+    if (disposed || token === null) throw new DOMException('Accesul la API este închis.', 'AbortError');
     const controller = new AbortController(); controllers.add(controller);
     const deadline = setTimeout(() => controller.abort(), requestTimeoutMs);
     try {
@@ -135,10 +139,13 @@ export function createHttpParkingApi(options: Options = {}) {
       return body;
     },
     setAccessToken(value: string | null) {
-      token = value?.trim() ?? null; epoch++; sample = null;
+      token = value?.trim() ?? null;
+      epoch++;
+      sample = null;
+      inFlight = null;
       controllers.forEach(controller => controller.abort());
       publish({ status: token === null ? 'idle' : 'loading', snapshot: null });
-      if (token !== null) void (inFlight ?? Promise.resolve()).finally(refresh);
+      if (token !== null) refresh();
     },
     dispose() { disposed = true; if (timer !== null) clearInterval(timer); timer = null; listeners.clear(); controllers.forEach(c => c.abort()); },
   };

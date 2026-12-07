@@ -12,7 +12,11 @@ export function ApiAccess({ api }: { api: ParkingApiState }) {
   const rejected = api.status === 'unauthorized' && attempt === 'token';
 
   useEffect(() => {
-    if (api.status === 'idle') tokenInput.current?.focus();
+    if (api.status === 'idle') {
+      setToken('');
+      setAttempt(null);
+      tokenInput.current?.focus();
+    }
   }, [api.status]);
 
   if (api.status === 'online') return null;
@@ -42,7 +46,7 @@ export function ApiAccess({ api }: { api: ParkingApiState }) {
   </section>;
 }
 
-export function ApiAccessMenu() {
+export function ApiAccessMenu({ connected }: { connected: boolean }) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -66,7 +70,8 @@ export function ApiAccessMenu() {
     }}>
     <button ref={trigger} type="button" className="api-access-status" aria-expanded={open} aria-controls="api-access-actions"
       onClick={() => setOpen(previous => !previous)}>
-      <span className="api-access-dot" aria-hidden="true" />Backend conectat<Icon name="chevronDown" size={13} />
+      {connected && <span className="api-access-dot" aria-hidden="true" />}
+      {connected ? 'Backend conectat' : 'Acces backend'}<Icon name="chevronDown" size={13} />
     </button>
     <div id="api-access-actions" className="api-access-actions" hidden={!open}>
       <button type="button" onClick={() => parkingApi.setAccessToken(null)}>Deconectează</button>

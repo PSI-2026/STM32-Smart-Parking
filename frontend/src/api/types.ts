@@ -86,10 +86,12 @@ export interface ParkingSnapshot {
   capacity?: { physicalOccupied: number | null; outstandingClaims: number; available: number | null; reconciliationRequired: boolean };
 }
 
-export type ParkingApiState =
+export type ParkingSnapshotState =
   | { status: 'idle' | 'loading' | 'unauthorized'; snapshot: null }
   | { status: 'offline'; snapshot: null; message: string }
   | { status: 'online'; snapshot: ParkingSnapshot };
+
+export type ParkingApiState = ParkingSnapshotState & { hasCredential: boolean };
 
 export interface LegacyTelemetry {
   profile: 'hybrid-v1-readonly';
