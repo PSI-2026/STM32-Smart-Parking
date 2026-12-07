@@ -9,6 +9,22 @@ persistent pentru fluxul complet intrare/plată/ieșire. Pornește implicit
 în simulare; adaptoarele MODBUS TCP și RTU sunt disponibile opțional.
 Compatibilitatea cu firmware-ul STM32 necesită validare pe dispozitiv.
 
+Pentru predarea finală și scenariul reproductibil consultați
+[HANDOFF.md](HANDOFF.md), [SCENARIOS.md](SCENARIOS.md) și
+[predarea hardware către Mert](HARDWARE_HANDOFF.md). Verificarea rapidă
+independentă de un server existent este:
+
+```sh
+uv run --project backend --locked python -B backend/scripts/verify_handoff.py
+```
+
+Pentru integrare, folosiți profilul potrivit scopului. Simulatorul backend
+oferă treceri și plăți simulate. Diagnosticul STM32 RTU v1.0 din main
+citește PARK1 prin FC03, Unit ID 1, la 115200 baud, 8N1, fără control fizic
+al porții sau scrieri de business. Profilul distribuit v2.1 folosește
+altă hartă și topologie și cere firmware compatibil. Acceptanța fizică
+rămâne în așteptare. Consultați [predarea hardware](HARDWARE_HANDOFF.md).
+
 ## Cerințe
 
 - Python 3.12 sau mai nou.
