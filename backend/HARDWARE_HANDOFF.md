@@ -1,63 +1,48 @@
-# Predare către Mert — validarea hardware
+# Predare pentru validarea hardware
 
-Responsabil pentru verificarea pe placă și port serial: Mert.
-Această etapă nu este executată și nu este bifată de testele backend.
+Responsabil pentru verificarea pe placă și pe portul serial: Mert.
+Acceptanța fizică a integrării backend–STM32 rămâne în așteptare.
 
-## Punctul de pornire
+## Profilurile de lucru
 
-Backend-ul din PR #9 integrat implementează distributed-v2.1, schema 0x0201,
-cu șase identități G/S1–S5, observație atomică FC04 de 37 de registre și
-bloc FC16 de nouă cuvinte. Manifest:
-[contracts/modbus-parking.v2.json](contracts/modbus-parking.v2.json).
+| Profil | Scop și limită |
+| --- | --- |
+| Simulatorul backend | Rulează local fără placă, cu noduri și treceri simulate. Verifică API-ul, sesiunile, plata simulată și restartul SQLite. |
+| `hybrid-v1-readonly` | Disponibil în `main`. Citește PARK1 (P01) de la STM32 prin ST-LINK VCP, RTU v1.0, **Unit ID 1, 115200 baud, 8N1**. Folosește FC03, offset 0, șase registre. Nu comandă poarta, nu trimite scrieri MODBUS și refuză comenzile de business înainte de admitere. |
+| `distributed-v2.1` | Profil separat, schema `0x0201`, cu gateway G și stațiile S1–S5, observație atomică FC04 de 37 de registre și comandă FC16 de nouă cuvinte. Firmware-ul STM32 v1.0 are altă hartă și o poartă logică partajată, deci nu poate fi folosit direct cu acest adaptor. |
 
-Firmware-ul integrat prin PR #8 este RTU v1.0, schema 0x0100, cu FC03/FC06,
-o poartă logică partajată și altă hartă de registre. Matricea echipei
-[COMPATIBILITATE_BACKEND.md](../docs/firmware/COMPATIBILITATE_BACKEND.md)
-documentează incompatibilitatea. Nu activați adaptorul de control backend
-ca și cum aceste două profiluri ar fi deja compatibile. Nu există fallback
-prin scriere sau conversie implicită a hărții.
+Configurați profilul de diagnostic conform [LEGACY_READONLY.md din main](https://github.com/PSI-2026/STM32-Smart-Parking/blob/main/backend/LEGACY_READONLY.md).
+Folosiți o bază SQLite separată pentru fiecare profil și păstrați un singur
+proces cu acces la portul serial. Prospețimea raportată de profilul v1.0
+se referă la comunicație. PARK2–PARK4, capacitatea și barierele distribuite
+rămân necunoscute. Profilul autonom se dezvoltă pe o ramură separată.
 
-Mert trebuie întâi să confirme revizia de protocol vizată împreună cu echipa:
-implementarea profilului firmware compatibil sau o adaptare software
-versionată, cu reguli de prospețime, idempotentă și dovadă aprobate explicit.
-Acest PR nu schimbă protocolul și nu activează actuatorul/buzzerul.
+## Verificări fizice pentru diagnosticul v1.0
 
-## Ordinea verificărilor și dovezile de păstrat
+1. Notați commit-urile, revizia plăcii, portul și configurația serială.
+   Respectați [lista de acceptanță fizică](../docs/firmware/VALIDARE_HARDWARE.md)
+   din main.
+2. Observați PARK1 liber → ocupat → liber. Comparați valorile brute FC03
+   cu indicația fizică și documentați starea cunoscută raportată.
+3. Deconectați USB și verificați starea necunoscută. Reconectați și verificați
+   revenirea raportării. Confirmați că traficul conține numai citiri FC03.
+4. Păstrați cererile și răspunsurile brute, valorile decodate și verdictul.
+   Testele RTU pe un flux TCP local și captura istorică a registrelor nu
+   înlocuiesc acceptanța acestei versiuni pe placa fizică.
 
-1. Notați commit-urile backend/firmware, placa și revizia, portul, baud rate,
-   paritatea și Unit ID-urile reale. v1.0 documentează 115200 8N1; exemplul
-   backend 19200 N nu reprezintă o configurație fizică validată.
-2. Urmați verificările electrice și de siguranță din
-   [VALIDARE_HARDWARE.md](../docs/firmware/VALIDARE_HARDWARE.md), fără a
-   înlocui acel checklist cu o verificare de API health.
-3. După alinierea protocolului, verificați întâi numai citirile: identitate,
-   rol, schemă, boot, secvență, vârstă, măști și coerența unui singur FC04.
-   Salvați cererea/răspunsul brut și decodarea, pe fiecare Unit ID.
-4. Verificați deconectarea unei stații și a gateway-ului, reconectarea,
-   secvența înghețată, restartul MCU și invalidarea imediată a datelor vechi.
-   Nodurile lipsă nu trebuie numărate ca locuri libere.
-5. Pentru v2.1, demonstrați FC06 HR4=1 la stația țintă S3/S4, nu doar la G,
-   apoi FC16 HR0x0100 cu nouă cuvinte și autorizarea corectă pe bandă.
-   Verificați interblocările local, expirarea lease-ului și boot mismatch.
-6. Pierdeți controlat răspunsul după executarea comenzii. Backend-ul trebuie
-   să citească rezultatul blocului original, fără retrimitere automată sau
-   ID înlocuitor. Verificați ecoul complet, nu doar ID-ul numeric.
-7. Verificați separat TCP și RTU/USB conform hardware-ului disponibil.
-   Testele RTU pe flux TCP din backend nu validează cablarea/driverul VCP.
-8. Stabiliți dovada de trecere. Profilul v2.1 actual raportează unavailable:
-   actuator done nu finalizează sesiunea și nu eliberează claim-ul.
-   Confirmarea fizică necesită un contract nou de dovadă sau reconciliere
-   explicită; nu se deduce din vehiclePresent sau poziția barierei.
+## Verificări condiționate pentru profilul distribuit
 
-Pentru fiecare caz se notează: revizii, configurație fără tokenuri, pașii,
-rezultatul așteptat/observat, captură brută, verdict și defectul aferent.
-După modificarea protocolului se refac testele backend afectate și E2E.
+Folosiți acest profil cu firmware și topologie compatibile conform
+[manifestului](contracts/modbus-parking.v2.json) și
+[matricei de compatibilitate](../docs/firmware/COMPATIBILITATE_BACKEND.md).
+Verificați întâi identitatea, boot-ul, secvența, prospețimea și măștile
+FC04 pe toate nodurile. Verificați pierderea unei stații, pierderea
+gateway-ului și invalidarea datelor vechi la reconectare.
 
-## Configurarea backendului după compatibilizare
-
-Folosiți o bază separată de simulare, PARKING_MODE=hardware și credențiale
-conform SECURITY.md. PARKING_HARDWARE_ENABLED rămâne false până la profilul
-compatibil; apoi se activează explicit, cu transportul/adresa configurate
-conform HARDWARE.md. Health poate fi healthy chiar când toate stațiile sunt
-necunoscute. Verdictul hardware se raportează separat în documentația de
-firmware și nu este dedus din închiderea predării software.
+Pe echipamentul țintă compatibil, verificați separat activarea FC06 HR4
+la S3/S4, blocul FC16 de la HR0x0100, interblocările și expirarea lease-ului.
+La pierderea răspunsului, verificați reconcilierea cu blocul original
+fără retrimitere automată. Starea `done` a actuatorului nu dovedește
+trecerea. Fără dovadă, sesiunea rămâne incertă, iar rezervarea nu se
+eliberează automat. Aceste verificări nu fac parte din acceptanța de
+diagnostic v1.0.

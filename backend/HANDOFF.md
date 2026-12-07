@@ -1,8 +1,12 @@
 # Predare software — pasul 8
 
-Backend-ul și dashboard-ul HTTP sunt implementate. Predarea software se
-verifică separat de compatibilitatea și validarea fizică STM32, realizate
-de Mert. Pornirea implicită este în simulare; hardware-ul este dezactivat.
+Predarea software folosește simulatorul backend, cu hardware-ul dezactivat.
+În `main`, profilul separat `hybrid-v1-readonly` afișează PARK1 prin FC03
+la Unit ID 1, 115200 baud, 8N1. El nu comandă poarta și nu acceptă
+comenzi de business. Profilul distribuit v2.1 are propria hartă și
+topologie, incompatibile direct cu firmware-ul STM32 RTU v1.0.
+Acceptanța fizică a integrării rămâne în așteptare.
+Consultați [predarea hardware](HARDWARE_HANDOFF.md).
 
 ## Instalare și pornire reproductibilă
 
@@ -76,8 +80,11 @@ verify_handoff.py pornește propriul API real pe loopback, pe un port liber,
 cu baze și tokenuri temporare. Nu cere un server existent și nu folosește
 DB-ul configurat pentru demonstrația manuală. Rulează cele șapte scenarii
 din [SCENARIOS.md](SCENARIOS.md), inclusiv restartul aceleiași baze și
-comanda incertă fără retrimitere. Opțional, --report cale.json salvează
-dovezi fără credențiale. Orice eșec produce exit code nenul.
+comanda trimisă și rămasă în așteptare fără trecere. Testul verifică
+restartul, fără să inducă un timeout HTTP. Opțiunea `--report cale.json`
+salvează revizia, hashul scriptului, versiunile și dovezile fără credențiale.
+Orice eșec produce un cod de ieșire nenul. Raportul
+[step8.json](validation/step8.json) păstrează verificarea istorică din 23 noiembrie.
 
 Pentru verificarea în browser urmați frontend/README.md și npm run test:e2e.
 Testele pornesc singure serverele temporare. Pe Windows, mediul trebuie să
@@ -92,10 +99,9 @@ Ubuntu, iar testele Python pe Ubuntu și Windows.
 - API v1 nu expune reconciliere manuală auditată sau ștergerea bazei.
 - Profilul hardware v2.1 nu oferă dovadă de trecere; done al MCU nu încheie
   automat sesiunea. Rezultatul de business rămâne unknown fără dovadă.
-- Firmware-ul RTU v1.0 integrat în main nu este compatibil direct cu acest
-  profil. Detaliile și verificările de predare sunt în
-  [HARDWARE_HANDOFF.md](HARDWARE_HANDOFF.md). Aceasta este o diferență de
-  protocol de rezolvat înainte de integrare, nu doar o probă fizică restantă.
+- Diagnosticul RTU v1.0 și controlul distribuit v2.1 sunt profiluri separate.
+  [Predarea hardware](HARDWARE_HANDOFF.md) descrie lucrul rămas pentru fiecare.
+- Demonstrația autonomă aparține unei ramuri separate de integrare.
 
-Software verificat nu înseamnă sistem fizic validat. Mert consemnează separat
-reviziile firmware/backend, configurația, capturile și rezultatele pe placă.
+Mert consemnează separat reviziile firmware/backend, configurația, capturile
+și rezultatele pe placă.
