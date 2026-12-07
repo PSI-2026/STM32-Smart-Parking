@@ -21,6 +21,7 @@ Transport inițial: USART1 prin ST-LINK VCP, 115200 baud, 8N1, slave ID 1 implic
 | 0x000E | R | ultimul tip de eveniment |
 | 0x000F | R | rezultat comandă: 0 refuz, 1 acceptat, 2 duplicat |
 | 0x0010 | R | coadă evenimente suprascrisă de la restart, 1 = da |
+| 0x0011 | R | sursă simulare: 0 master MODBUS, 1 scenariu autonom STM32 |
 | 0x0020–0x002F | R | 8 perechi `(număr, tip)`, de la cel mai recent la cel mai vechi |
 | 0x0100 | W | secvență nenulă, crescătoare modulo 65536, pentru comandă sau actualizare simulată |
 | 0x0101 | W | 1 cerere intrare, 2 cerere ieșire |
@@ -34,6 +35,8 @@ Tipuri eveniment: 1 cerere deschidere, 2 deschisă, 3 trecere, 4 închisă, 5 in
 Exemplu: masterul scrie 0x0100 = 41, 0x0102 = 0x000A (P02 și P04 ocupate), apoi 0x0103 = 0x000E (P02–P04 cunoscute). Dacă P01 este liber, 0x0004 = 0x000A, 0x0005 = 0x000F și 0x0006 = 2. Actualizarea expiră după 5 s. Pentru intrare, masterul scrie 0x0100 = 42 și 0x0101 = 1, apoi urmărește 0x000C și evenimentele 3/5. Repetarea comenzii cu secvența 42 nu pornește alt ciclu.
 
 Pentru fiecare actualizare simulată, masterul scrie mai întâi o secvență nouă la 0x0100, apoi 0x0102 și 0x0103. Repetarea aceleiași secvențe nu reîmprospătează temporizatorul; secvențele vechi sunt respinse. Perechea de scrieri a simulării nu este atomică la nivel de cadru; registrul 0x0103 este punctul de aplicare. Masterul trebuie să serializeze cererile pentru fiecare nod. Versiunile viitoare pot adăuga registre fără a schimba adresele de mai sus.
+
+În modul autonom, P01 rămâne fizic, iar P02–P04 sunt generate local și își păstrează validitatea la deconectarea masterului. Citirile FC03 oferă aceeași hartă de stare și evenimente. Scrierile FC06 la 0x0100–0x0105 primesc excepția 02, iar 0x000F rămâne rezervat rezultatului comenzilor masterului.
 
 ## Delimitarea cadrelor la 115200 baud
 

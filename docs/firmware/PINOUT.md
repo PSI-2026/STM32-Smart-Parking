@@ -2,8 +2,9 @@
 
 | Semnal | Pin | Stare | Motiv / conexiune |
 |---|---|---|---|
-| P01 laborator | PA0 / B1 USER | configurat, necesită probă pe placă | buton existent; apăsat = ocupat |
+| P01 laborator | PE2 / PARK1_SENSOR | configurat pentru modulul Tracking | OUT → PE2, VCC → 3V3, GND comun |
 | Indicator P01 | PG13 / LD3 | configurat | LED existent; aprins = ocupat |
+| LED bicolor P01 HW-477 | PF6 roșu, PE6 verde | GPIO activ pe HIGH | câte 220 Ω în serie cu R și G, catod comun la GND |
 | Indicator poartă | PG14 / LD4 | configurat | LED existent; aprins = deschis/defect |
 | MODBUS local | PA9 TX, PA10 RX / USART1 | configurat, VCP nevalidat fizic | ST-LINK/V2-B, 115200 8N1 |
 | SDRAM D4, D5, D8, D9 | PE7, PE8, PE11, PE12 | corectat la FMC AF12 | nu sunt senzori de poartă |
@@ -16,6 +17,6 @@
 
 Configurația CubeMX încă păstrează etichetele GPIO istorice pentru P01–P04 și LEDurile externe în alte locuri, însă noua buclă nu citește P02–P04 și nu le comandă LEDurile. Aceste definiții sunt moștenite; trebuie eliminate din proiectul CubeMX după validarea reviziei exacte a plăcii și a oricărei cablări deja montate. Nu conectați senzori pe PE7/8/11/12: sunt linii de date SDRAM.
 
-Pentru testul minim nu este necesară cablare externă. Pentru RS-485 viitor, folosiți transceiver de 3,3 V compatibil, terminare și polarizare dimensionate pentru magistrală și control DE/RE pe un pin disponibil verificat. Niciun GPIO nu trebuie să alimenteze direct un motor, servo sau buzzer cu sarcină necunoscută.
+Pentru testul P01, apropiați o suprafață reflectorizantă de senzor și verificați că LD3 și bitul 0 din registrul MODBUS `0x0003` indică ocuparea, apoi îndepărtați suprafața și verificați revenirea la liber. Pentru RS-485 viitor, folosiți transceiver de 3,3 V compatibil, terminare și polarizare dimensionate pentru magistrală și control DE/RE pe un pin disponibil verificat. Niciun GPIO nu trebuie să alimenteze direct un motor, servo sau buzzer cu sarcină necunoscută.
 
 Surse: [schema oficială MB1075](https://www.st.com/resource/en/schematic_pack/mb1075-f429i-b01_schematic.pdf) și [pagina oficială STM32F429I-DISCOVERY](https://www.st.com/en/evaluation-tools/32f429idiscovery.html). Revizia fizică trebuie comparată cu schema corespunzătoare înainte de cablare.

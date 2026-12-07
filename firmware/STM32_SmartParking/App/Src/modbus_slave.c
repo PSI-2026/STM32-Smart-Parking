@@ -59,6 +59,7 @@ void ModbusSlave_Tick(ModbusSlave *s, uint32_t now)
     if (s == NULL || !s->connected ||
         (uint32_t)(now - s->last_rx_ms) < COMMS_TTL_MS) return;
     s->connected = false;
+    if (s->local_demo) return;
     HybridParking_InvalidateSimulation(s->parking);
     SharedGate_ReportCommunicationFault(s->gate);
 }
@@ -87,6 +88,7 @@ static bool read_register(const ModbusSlave *s, uint16_t address, uint16_t *valu
     case 0x000e: *value = g != NULL ? g->event : EVENT_NONE; return true;
     case 0x000f: *value = s->last_result; return true;
     case 0x0010: *value = g != NULL && g->event_overflow ? 1U : 0U; return true;
+    case 0x0011: *value = s->local_demo ? 1U : 0U; return true;
     default:
         if (address >= 0x0020U && address < 0x0030U && g != NULL) {
             uint16_t sequence;
@@ -195,6 +197,7 @@ size_t ModbusSlave_Process(ModbusSlave *s, const uint8_t *req, size_t length,
         uint16_t address = be16(req + 2U), value = be16(req + 4U);
         if (address < 0x0100U || address > 0x0105U)
             return exception(res, s->node_id, fn, 2U);
+        if (s->local_demo) return exception(res, s->node_id, fn, 2U);
         if (!write_register(s, address, value, now))
             return exception(res, s->node_id, fn, 3U);
         memcpy(res, req, 6U);

@@ -23,11 +23,18 @@
 /* USER CODE BEGIN Includes */
 #include "hybrid_parking.h"
 #include "shared_gate.h"
+#include "parking_demo.h"
 #include "modbus_slave.h"
 #include "modbus_rtu_rx.h"
 #include "buzzer.h"
 #ifndef PARKING_NODE_ID
 #define PARKING_NODE_ID 1U
+#endif
+#ifndef PARKING_DEMO_MODE
+#define PARKING_DEMO_MODE 0
+#endif
+#if PARKING_DEMO_MODE && PARKING_NODE_ID != 1U
+#error "Parking demo requires node 1 and the physical PARK1 sensor"
 #endif
 /* USER CODE END Includes */
 
@@ -56,6 +63,9 @@ UART_HandleTypeDef huart1;
 static HybridParking parking;
 static SharedGate gate;
 static ModbusSlave modbus;
+#if PARKING_DEMO_MODE
+static ParkingDemo demo;
+#endif
 static Buzzer buzzer;
 static uint8_t rx_byte;
 static ModbusRtuRx rtu_rx;
@@ -132,6 +142,10 @@ int main(void)
   SharedGate_Init(&gate, GATE_SIMULATION);
   ModbusSlave_Init(&modbus, PARKING_NODE_ID, &parking,
                    PARKING_NODE_ID == 1U ? &gate : NULL);
+  #if PARKING_DEMO_MODE
+  modbus.local_demo = true;
+  ParkingDemo_Init(&demo, HAL_GetTick());
+  #endif
   Buzzer_Init(&buzzer, false);
   /* Cortex-M4 cycle counter gives sub-microsecond RTU gap measurements.
    * The 1 ms HAL tick cannot distinguish valid 1.75 ms inter-frame gaps. */
@@ -150,13 +164,17 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     uint32_t now = HAL_GetTick();
-    /* PA0 USER button: bench-only physical P01 input; no external sensor assumed. */
+    /* P01 tracking sensor pulls its digital output low on reflection. */
     HybridParking_SetPhysical(&parking,
-        HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == GPIO_PIN_SET);
-    HybridParking_Tick(&parking, now);
+        HAL_GPIO_ReadPin(PARK1_SENSOR_GPIO_Port, PARK1_SENSOR_Pin) == GPIO_PIN_RESET);
     ModbusSlave_Tick(&modbus, now);
+#if PARKING_DEMO_MODE
+    ParkingDemo_Tick(&demo, &parking, &gate, now);
+#else
+    HybridParking_Tick(&parking, now);
     SharedGate_Update(&gate, modbus.simulated_passage, true,
                       gate.mode == GATE_SIMULATION, now);
+#endif
     for (uint8_t age = gate.event_count; age > 0U; --age) {
         uint16_t sequence;
         GateEvent event;
@@ -168,8 +186,13 @@ int main(void)
         }
     }
     Buzzer_Tick(&buzzer, now);
+    const SpaceState park1_state = parking.state[0];
+    HAL_GPIO_WritePin(PARK1_RED_LED_GPIO_Port, PARK1_RED_LED_Pin,
+        park1_state == SPACE_OCCUPIED ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(PARK1_GREEN_LED_GPIO_Port, PARK1_GREEN_LED_Pin,
+        park1_state == SPACE_FREE ? GPIO_PIN_SET : GPIO_PIN_RESET);
     HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin,
-        parking.state[0] == SPACE_OCCUPIED ? GPIO_PIN_SET : GPIO_PIN_RESET);
+        park1_state == SPACE_OCCUPIED ? GPIO_PIN_SET : GPIO_PIN_RESET);
     HAL_GPIO_WritePin(LD4_GPIO_Port, LD4_Pin,
         gate.state == GATE_CLOSED ? GPIO_PIN_RESET : GPIO_PIN_SET);
     if (!tx_busy) {

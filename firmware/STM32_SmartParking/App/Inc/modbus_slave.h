@@ -17,6 +17,7 @@ typedef struct {
     bool sim_seen;
     uint32_t last_rx_ms;
     bool connected;
+    bool local_demo;
     bool simulated_passage;
     uint8_t last_result;
 } ModbusSlave;
