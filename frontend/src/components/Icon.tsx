@@ -6,6 +6,7 @@ const paths = {
   chip: <><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 1v5m6-5v5M9 18v5m6-5v5M1 9h5m-5 6h5m12-6h5m-5 6h5" /><rect x="9" y="9" width="6" height="6" rx="1" /></>,
   list: <><path d="M8 5h12M8 12h12M8 19h12M3 5h.01M3 12h.01M3 19h.01" /></>,
   arrow: <><path d="M5 12h14m-6-6 6 6-6 6" /></>,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
   plus: <path d="M12 5v14M5 12h14" />,
   reset: <><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6" /></>,
   signal: <><path d="M3 18h2m3-5v5m4-9v9m4-13v13m4-17v17" /></>,

@@ -63,7 +63,7 @@ h1 { color: var(--dark); }
   border-top-color: var(--occupied);
   color: var(--occupied-text);
 }
-.parking-slot.occupied:hover { background: #f7e0e3; }
+button.parking-slot.occupied:hover { background: #f7e0e3; }
 .occupied .slot-heading small, .occupied .slot-label { color: var(--occupied-text); }
 .parking-slot.occupied .car-top { color: #b35b63; }
 .slot-state-dot.occupied, .legend-dot.occupied { background: var(--occupied); }
@@ -73,7 +73,6 @@ h1 { color: var(--dark); }
   border-top-color: var(--unknown);
   color: var(--unknown-text);
 }
-.parking-slot.unknown:hover { background: #e6e9ed; }
 .unknown .slot-heading small, .unknown .slot-label, .unknown .slot-question { color: var(--unknown-text); }
 .slot-state-dot.unknown, .legend-dot.unknown { background: var(--unknown); }
 .map-legend, .map-hint { color: #6b8094; }
@@ -100,8 +99,6 @@ h1 { color: var(--dark); }
 .barrier-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; font-size: 10px; color: var(--muted); }
 .barrier-warning { color: #a37122; }
 .barrier-presence { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 10px; color: #70869a; }
-.access-note { display: flex; align-items: flex-start; gap: 7px; padding: 15px 20px 18px; color: var(--muted); font-size: 10px; line-height: 1.8; }
-.access-note > svg { margin-top: 2px; color: #7a93a9; }
 
 .number-pill { color: #5c7c99; background: #eaf1f8; }
 .text-button { color: var(--primary); }
@@ -128,17 +125,22 @@ tbody tr:hover { background: #f8fafd; }
 .empty-state strong { color: #526f89; }
 .empty-state p { color: var(--subtle); }
 
-.node-card { background: #f8fafd; border-color: #e2eaf2; }
-.node-icon { background: #e7eff7; color: #6789a7; }
-.node-copy strong { color: #466782; }
-.node-copy p, .node-copy small { color: #71869b; }
 .diagnostics-panel > .panel-heading { padding: 14px 18px; }
 .diagnostics-panel > .panel-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
 .diagnostics-panel > .panel-heading p { margin: 0; font-size: 11px; }
 .diagnostics-panel:not(.compact) .nodes-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0 18px 16px; }
-.diagnostics-panel:not(.compact) .node-card { gap: 8px; padding: 11px 12px; }
-.diagnostics-panel:not(.compact) .node-icon { width: 30px; height: 32px; }
-.diagnostics-panel .node-copy p, .diagnostics-panel .node-copy small { margin-top: 3px; line-height: 1.4; }
+.node-card, .node-card.unavailable { border: 1px solid var(--line); border-radius: 6px; }
+.node-card { background: #eef5e9; border-left: 3px solid #a5c38f; }
+.node-card.unavailable { background: var(--unknown-surface); border-left: 3px solid var(--unknown); }
+.diagnostics-panel:not(.compact) .node-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 7px 8px; }
+.node-copy > .node-heading { gap: 5px; }
+.node-heading strong { color: var(--text); font-weight: 600; }
+.diagnostics-panel:not(.compact) .node-icon { width: 26px; height: 26px; background: #e5eedc; color: #52733c; }
+.diagnostics-panel .unavailable .node-icon { background: #e3e7ec; color: var(--unknown-text); }
+.node-dot.off { background: var(--unknown); }
+.diagnostics-panel .node-copy p { margin-top: 1px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.node-status { justify-self: end; padding: 2px 6px; border-radius: 4px; background: #e1edda; color: #456b39; font-size: 10px; white-space: nowrap; }
+.unavailable .node-status { background: #e3e7ec; color: var(--unknown-text); }
 .diagnostics-footer { color: #6d8499; background: #fbfcfe; border-color: #e4ebf2; }
 .control-label, .switch-row strong { color: #4b6c87; }
 select { border-color: #d4e1ed; background: #f5f8fc; color: #466782; }
@@ -177,7 +179,6 @@ select { border-color: #d4e1ed; background: #f5f8fc; color: #466782; }
 .parking-overview .access-panel { border-left: 1px solid var(--line); padding-left: 24px; }
 .parking-overview .access-panel .panel-heading { padding: 0 0 14px; }
 .parking-overview .barrier-list { padding: 0; }
-.parking-overview .access-note { padding: 12px 0 0; }
 .occupancy-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 9px; font-size: 12px; }
 .session-summary {
   display: flex;
@@ -209,12 +210,18 @@ select { border-color: #d4e1ed; background: #f5f8fc; color: #466782; }
 .sessions-panel th { padding-block: 10px; }
 .sessions-panel td { padding-block: 12px; }
 .sessions-panel .table-footer { padding: 10px 21px; }
+.session-history-footer { flex-wrap: wrap; gap: 8px; }
+.session-history-footer .button { margin-left: auto; }
 #sessions-title { scroll-margin-top: 20px; }
 #sessions-title:focus { outline: none; }
 .system-sections { display: grid; gap: 16px; }
 .system-sections > .sensor-panel { margin-top: 0; }
 
-@media (max-width: 1149px) {
+@media (min-width: 1540px) {
+  .diagnostics-panel:not(.compact) .nodes-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+@media (max-width: 999px) {
   .diagnostics-panel:not(.compact) .nodes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -225,8 +232,14 @@ select { border-color: #d4e1ed; background: #f5f8fc; color: #466782; }
   .barrier-illustration { height: 72px; }
 }
 
-@media (max-width: 849px) {
+@media (max-width: 359px) {
   .diagnostics-panel:not(.compact) .nodes-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 360px) and (max-width: 580px) {
+  .diagnostics-panel:not(.compact) .node-card { grid-template-columns: auto minmax(0, 1fr); row-gap: 3px; }
+  .node-card .node-icon { grid-row: span 2; }
+  .node-status { grid-column: 2; justify-self: start; }
 }
 
 @media (max-width: 740px) {
@@ -247,7 +260,6 @@ select { border-color: #d4e1ed; background: #f5f8fc; color: #466782; }
   .gate-post { left: 5px; }
   .gate-arm { left: 17px; width: calc(100% - 25px); }
   .barrier-meta { flex-direction: column; align-items: flex-start; }
-  .access-note { padding: 14px 15px; font-size: 10px; }
   .sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #sessions-title { scroll-margin-top: 140px; }
   .system-sections { gap: 14px; }

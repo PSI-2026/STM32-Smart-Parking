@@ -47,6 +47,11 @@ export interface ParkingSession {
   paidBani: number;
 }
 
+export interface SessionPage {
+  items: ParkingSession[];
+  nextCursor: string | null;
+}
+
 export interface ParkingEvent {
   id: string;
   at: number;
@@ -65,19 +70,8 @@ export interface CommandResult {
   error?: { code: string; message: string; retryable: boolean } | null;
 }
 
-export type ParkingAction =
-  | { type: 'enter'; plate: string }
-  | { type: 'pay'; sessionId: string }
-  | { type: 'exit'; sessionId: string }
-  | { type: 'set-slot-sensor'; slotId: number; occupied: boolean }
-  | { type: 'set-all-slot-sensors'; occupied: boolean }
-  | { type: 'set-node-online'; nodeId: NodeId; online: boolean }
-  | { type: 'set-obstacle'; barrierId: BarrierId; active: boolean }
-  | { type: 'set-barrier-presence'; barrierId: BarrierId; present: boolean }
-  | { type: 'set-transport'; transport: Transport };
-
 export interface ParkingSnapshot {
-  mode: 'simulation' | 'hardware' | 'unknown';
+  mode: 'simulation' | 'hardware';
   transport: Transport;
   updatedAt: number;
   hourlyRateBani: number;
@@ -90,26 +84,32 @@ export interface ParkingSnapshot {
   contractVersion?: string;
   staleAfterMs?: number;
   capacity?: { physicalOccupied: number | null; outstandingClaims: number; available: number | null; reconciliationRequired: boolean };
-  apiConnection?: 'loading' | 'online' | 'offline';
-  apiMessage?: string;
 }
 
-// The UI only consumes this interface. The HTTP adapter and its wire schema
-// must be agreed with Student 2 before replacing the simulation.
-export interface ParkingApi {
-  getSnapshot: () => ParkingSnapshot;
-  subscribe: (listener: () => void) => () => void;
-  execute: (commandId: string, action: ParkingAction) => Promise<CommandResult>;
-  refresh: () => void;
-  reset: () => void;
-}
+export type ParkingSnapshotState =
+  | { status: 'idle' | 'loading' | 'unauthorized'; snapshot: null }
+  | { status: 'offline'; snapshot: null; message: string }
+  | { status: 'online'; snapshot: ParkingSnapshot };
+
+export type ParkingApiState = ParkingSnapshotState & { hasCredential: boolean };
 
 export interface LegacyTelemetry {
-  profile: 'hybrid-v1-readonly'; selected: boolean; enabled: boolean; readOnly: true;
-  unitId: number; protocolVersion: 256 | null; connected: boolean;
+  profile: 'hybrid-v1-readonly';
+  selected: boolean;
+  enabled: boolean;
+  readOnly: true;
+  unitId: number;
+  protocolVersion: 256 | null;
+  connected: boolean;
   quality: 'reported' | 'unknown' | 'stale' | 'unavailable' | 'incompatible' | 'disabled';
-  observedAt: number | null; ageMs: number | null; staleAfterMs: number;
-  deviceHealth: 1 | 2 | null; physicalSlotId: 1; deviceKnown: boolean | null;
-  occupied: boolean | null; rawRegisters: number[] | null;
-  freshnessGuarantee: 'communication-only'; message: string;
+  observedAt: number | null;
+  ageMs: number | null;
+  staleAfterMs: number;
+  deviceHealth: 1 | 2 | null;
+  physicalSlotId: 1;
+  deviceKnown: boolean | null;
+  occupied: boolean | null;
+  rawRegisters: number[] | null;
+  freshnessGuarantee: 'communication-only';
+  message: string;
 }

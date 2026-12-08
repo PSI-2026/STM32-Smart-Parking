@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CommandStatus, ParkingEvent, ParkingSnapshot } from '../api/types';
+import type { ParkingEvent, ParkingSnapshot } from '../api/types';
 import { Icon } from './Icon';
 import './Events.css';
 
@@ -14,9 +14,6 @@ const levels: { value: LevelFilter; label: string }[] = [
   { value: 'error', label: 'Erori' },
 ];
 const levelLabels = { info: 'Informație', success: 'Reușită', warning: 'Avertizare', error: 'Eroare' };
-const commandLabels: Record<CommandStatus, string> = {
-  accepted: 'Acceptată', executing: 'În execuție', done: 'Finalizată', rejected: 'Respinsă', unknown: 'Necunoscută', expired: 'Expirată', failed: 'Eșuată',
-};
 const eventTime = new Intl.DateTimeFormat('ro-RO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 function searchText(value: string) {
@@ -39,14 +36,14 @@ export function Events({ snapshot, onExport }: { snapshot: ParkingSnapshot; onEx
     <section className="panel events-panel" aria-labelledby="events-title">
       <div className="panel-heading">
         <div className="journal-heading-copy"><h2 id="events-title">Jurnal de evenimente</h2><p>{events.length} evenimente recente, furnizate de backend</p></div>
-        <button className="button secondary small" onClick={onExport} title="Exportă evenimentele și rezultatele comenzilor afișate, indiferent de filtre."><Icon name="download" size={15} />Exportă JSON</button>
+        <button className="button secondary small" onClick={onExport} title="Exportă evenimentele și datele despre comenzi primite de la backend, indiferent de filtre."><Icon name="download" size={15} />Exportă JSON</button>
       </div>
 
       <div className="journal-toolbar" role="group" aria-label="Filtrare evenimente">
         <label className="journal-level-filter"><span>Nivel</span><select aria-label="Nivelul evenimentelor" value={level} onChange={(event) => { setLevel(event.target.value as LevelFilter); setLimit(PAGE_SIZE); }}>
           {levels.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select></label>
-        <label className="search-field journal-search"><Icon name="search" size={17} /><input aria-label="Caută în evenimente" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} placeholder="Caută mesaj, nod sau vehicul…" />{query && <button className="icon-button" aria-label="Șterge căutarea din jurnal" onClick={() => { setQuery(''); setLimit(PAGE_SIZE); }}><Icon name="close" size={14} /></button>}</label>
+        <label className="search-field journal-search"><Icon name="search" size={17} /><input aria-label="Caută în evenimente" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(PAGE_SIZE); }} placeholder="Caută în mesaje…" />{query && <button className="icon-button" aria-label="Șterge căutarea din jurnal" onClick={() => { setQuery(''); setLimit(PAGE_SIZE); }}><Icon name="close" size={14} /></button>}</label>
       </div>
 
       {visible.length > 0 ? <ol className="journal-list" aria-label="Evenimente filtrate">
@@ -69,15 +66,6 @@ export function Events({ snapshot, onExport }: { snapshot: ParkingSnapshot; onEx
         </div>
       </div>
 
-      {snapshot.commands.length > 0 && <details className="journal-commands">
-        <summary>Rezultate comenzi <span className="number-pill">{snapshot.commands.length}</span></summary>
-        <ul className="journal-command-list" aria-label="Rezultatele comenzilor">
-          {snapshot.commands.map((command) => <li key={command.commandId}>
-            <div className="journal-command-heading"><code title={command.commandId}>{command.commandId.slice(0, 8)}</code><span className={`journal-command-status ${command.status}`}>{commandLabels[command.status]}</span></div>
-            <p>{command.message}</p>
-          </li>)}
-        </ul>
-      </details>}
     </section>
   );
 }
